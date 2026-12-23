@@ -505,3 +505,77 @@ test('sniper relocation: after a rail shot the marksman dashes sideways to a new
   run(ai, enemies, player, combat, 0.6);
   assert.ok(Math.abs(e.x - x0) > 2.0, `sniper dashed to a new spot (dx=${(e.x - x0).toFixed(2)})`);
 });
+
+
+// ---------------------------------------------------------------------------
+// Final boss: COLOSSUS (titan) on the Obsidian Crucible
+// ---------------------------------------------------------------------------
+
+test('titan (COLOSSUS): three phases at 70% / 40% AP, summoning drone then rusher escorts', () => {
+  const player = createMechState(0, 4);
+  const combat = createCombatState();
+  const ai = aiState();
+  const e = createEnemy('titan', 1, 0, -16);
+  assert.equal(e.name, 'COLOSSUS');
+  assert.equal(e.maxAp, ENEMY_TYPES.titan.ap);
+  assert.equal(e.bossPhase, 1);
+  e.mode = 'attack';
+  e.yaw = Math.PI;
+  const enemies = [e];
+  run(ai, enemies, player, combat, 0.1);
+  assert.equal(e.bossPhase, 1);
+  e.ap = e.maxAp * 0.65;
+  const ev2 = run(ai, enemies, player, combat, 0.05);
+  assert.equal(e.bossPhase, 2);
+  assert.ok(ev2.some((ev) => ev.type === 'bossPhase' && ev.phase === 2));
+  const summons2 = ev2.filter((ev) => ev.type === 'summon');
+  assert.equal(summons2.length, 2);
+  assert.ok(summons2.every((s) => s.type === 'summon' && s.kind === 'drone'));
+  e.ap = e.maxAp * 0.3;
+  const ev3 = run(ai, enemies, player, combat, 0.05);
+  assert.equal(e.bossPhase, 3);
+  assert.ok(ev3.some((ev) => ev.type === 'bossPhase' && ev.phase === 3));
+  const summons3 = ev3.filter((ev) => ev.type === 'summon');
+  assert.equal(summons3.length, 2);
+  assert.ok(summons3.every((s) => s.type === 'summon' && s.kind === 'rusher'));
+});
+
+test('titan phase 2/3: radial bolt rings of 12 then 16 bolts around the walker', () => {
+  const player = createMechState(0, 4);
+  const combat = createCombatState();
+  const ai = aiState();
+  const e = createEnemy('titan', 1, 0, -16);
+  e.mode = 'attack';
+  e.yaw = Math.PI;
+  e.ap = e.maxAp * 0.6;
+  const enemies = [e];
+  run(ai, enemies, player, combat, 1.95);
+  assert.equal(e.bossPhase, 2);
+  const ring2 = ai.shots.filter((s) => s.kind === 'bolt' && Math.abs(s.vy) < 1e-6 && Math.abs(s.y - e.height * 0.5) < 0.05);
+  assert.ok(ring2.length >= 12, `phase 2 ring bolts: ${ring2.length}`);
+  // Phase 3 launches a denser ring.
+  e.ap = e.maxAp * 0.3;
+  run(ai, enemies, player, combat, 0.05);
+  assert.equal(e.bossPhase, 3);
+  ai.shots.length = 0;
+  run(ai, enemies, player, combat, 1.8);
+  const ring3 = ai.shots.filter((s) => s.kind === 'bolt' && Math.abs(s.vy) < 1e-6 && Math.abs(s.y - e.height * 0.5) < 0.05);
+  assert.ok(ring3.length >= 16, `phase 3 ring bolts: ${ring3.length}`);
+});
+
+test('titan stomp: a telegraphed shockwave hits a hugging player with an explosion event', () => {
+  const player = createMechState(0, 4);
+  const combat = createCombatState();
+  const ai = aiState();
+  const e = createEnemy('titan', 1, 0, 0);
+  e.mode = 'attack';
+  e.yaw = Math.PI;
+  const enemies = [e];
+  const events = run(ai, enemies, player, combat, 0.75);
+  assert.ok(events.some((ev) => ev.type === 'enemyWindup' && ev.id === 1), 'stomp telegraphed');
+  const boom = events.filter((ev) => ev.type === 'explosion');
+  assert.ok(boom.some((ev) => ev.radius >= 11), 'stomp shockwave emitted (big explosion)');
+  assert.ok(combat.ap < combat.maxAp, 'player caught by the stomp');
+  const more = run(ai, enemies, player, combat, 0.7);
+  assert.ok(!more.some((ev) => ev.type === 'explosion' && ev.radius >= 11), 'stomp respects its cooldown');
+});

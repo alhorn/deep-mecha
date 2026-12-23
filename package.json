@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/sim.test.ts tests/combat.test.ts tests/ai.test.ts tests/build.test.ts tests/missions.test.ts tests/shop.test.ts",
+    "test": "node --experimental-strip-types --test tests/sim.test.ts tests/combat.test.ts tests/ai.test.ts tests/build.test.ts tests/missions.test.ts tests/shop.test.ts tests/props.test.ts",
     "build:pages": "tsc --noEmit && vite build --outDir docs --emptyOutDir"
   },
   "dependencies": {

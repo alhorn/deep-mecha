@@ -8,7 +8,7 @@ import type { MechState } from './mech.ts';
 import { lineOfSight } from './combat.ts';
 import type { CombatState, EnemyTarget, Vec3 } from './combat.ts';
 
-export type EnemyKind = 'shooter' | 'rusher' | 'heavy' | 'boss' | 'turret' | 'generator' | 'drone' | 'sniper';
+export type EnemyKind = 'shooter' | 'rusher' | 'heavy' | 'boss' | 'turret' | 'generator' | 'drone' | 'sniper' | 'titan';
 export type AiMode = 'patrol' | 'alert' | 'attack' | 'dead';
 
 export interface EnemyTypeDef {
@@ -169,6 +169,29 @@ export const ENEMY_TYPES: Record<EnemyKind, EnemyTypeDef> = {
     rocketCooldown: 2.5,
     rocketBlast: 3.8,
   },
+  /** COLOSSUS: quadruped siege walker (final boss) — three phases, barrages, salvos, summon and stomp. */
+  titan: {
+    ...BASE_TYPE,
+    name: 'COLOSSUS',
+    ap: 9000,
+    speed: 3.4,
+    accel: 10,
+    radius: 4.2,
+    height: 7.4,
+    turnRate: 0.95,
+    sight: 120,
+    rangeMin: 8,
+    rangeMax: 26,
+    boltDamage: 28,
+    boltSpeed: 38,
+    burstCooldown: 1,
+    rocketDamage: 140,
+    rocketSpeed: 15,
+    rocketAccel: 18,
+    rocketTurn: 0.9,
+    rocketCooldown: 4.2,
+    rocketBlast: 4.6,
+  },
   /** Stationary gun emplacement: never moves, tracks the player and fires bursts. */
   turret: {
     ...BASE_TYPE,
@@ -261,6 +284,32 @@ export interface BossPhaseDef {
   fanSpeed: number;
 }
 
+export interface TitanPhaseDef {
+  speedMul: number;
+  cannonCd: number;
+  cannonBurst: number;
+  cannonCount: number;
+  cannonSpread: number;
+  cannonDamage: number;
+  cannonSpeed: number;
+  rocketSalvo: number;
+  rocketMul: number;
+  radialCount: number;
+  radialCd: number;
+  radialDamage: number;
+  radialSpeed: number;
+  stompCd: number;
+  stompDamage: number;
+  stompRadius: number;
+}
+
+/** COLOSSUS phases: 1 = siege guns, 2 = radial barrages + drone escort, 3 = overdrive + rusher escort. */
+export const TITAN_PHASES: TitanPhaseDef[] = [
+  { speedMul: 1.0, cannonCd: 2.6, cannonBurst: 3, cannonCount: 1, cannonSpread: 0, cannonDamage: 28, cannonSpeed: 38, rocketSalvo: 2, rocketMul: 1.0, radialCount: 0, radialCd: 0, radialDamage: 0, radialSpeed: 0, stompCd: 5.0, stompDamage: 130, stompRadius: 11 },
+  { speedMul: 1.2, cannonCd: 2.0, cannonBurst: 4, cannonCount: 3, cannonSpread: 0.34, cannonDamage: 30, cannonSpeed: 42, rocketSalvo: 4, rocketMul: 0.8, radialCount: 12, radialCd: 5.5, radialDamage: 26, radialSpeed: 24, stompCd: 4.2, stompDamage: 160, stompRadius: 12 },
+  { speedMul: 1.4, cannonCd: 1.5, cannonBurst: 5, cannonCount: 5, cannonSpread: 0.5, cannonDamage: 34, cannonSpeed: 46, rocketSalvo: 6, rocketMul: 0.65, radialCount: 16, radialCd: 4.2, radialDamage: 30, radialSpeed: 27, stompCd: 3.4, stompDamage: 200, stompRadius: 13 },
+];
+
 export const BOSS_PHASES: BossPhaseDef[] = [
   { rocketSalvo: 1, rocketCooldownMul: 1.0, speedMul: 1.0, fanCount: 0, fanSpread: 0, fanCooldown: 0, fanDamage: 0, fanSpeed: 0 },
   { rocketSalvo: 2, rocketCooldownMul: 0.8, speedMul: 1.3, fanCount: 5, fanSpread: 0.5, fanCooldown: 4.5, fanDamage: 30, fanSpeed: 40 },
@@ -307,6 +356,10 @@ export interface AiEnemy extends EnemyTarget {
   retreatTimer: number;
   /** Sniper: relocate to a new firing spot after taking a shot. */
   repositionTimer: number;
+  /** Titan: stomp shockwave timers and radial barrage timer. */
+  stompCooldown: number;
+  stompWindup: number;
+  radialCooldown: number;
 }
 
 export interface EnemyShot {
@@ -342,6 +395,7 @@ export type AiEvent =
   | { type: 'enemySwing'; id: number; hit: boolean; x: number; y: number; z: number }
   | { type: 'explosion'; x: number; y: number; z: number; radius: number }
   | { type: 'bossPhase'; id: number; phase: number; x: number; y: number; z: number }
+  | { type: 'summon'; id: number; kind: EnemyKind; x: number; z: number }
   | { type: 'playerHit'; amount: number; x: number; y: number; z: number; killed: boolean };
 
 const PLAYER_HIT_RADIUS = 1.8;
@@ -400,7 +454,7 @@ export function createEnemy(
     bladeHitDone: true,
     bobPhase: id * 1.3,
     stuckTimer: 0,
-    bossPhase: kind === 'boss' ? 1 : 0,
+    bossPhase: kind === 'boss' || kind === 'titan' ? 1 : 0,
     salvoLeft: 0,
     salvoTimer: 0,
     fanCooldown: kind === 'boss' ? 1.5 : 0,
@@ -410,6 +464,9 @@ export function createEnemy(
     evadeDir: 1,
     retreatTimer: 0,
     repositionTimer: 0,
+    stompCooldown: 0,
+    stompWindup: 0,
+    radialCooldown: 0,
   };
 }
 
@@ -630,6 +687,35 @@ export function stepAi(
     events.push({ type: 'enemyFire', id: e.id, shotKind: 'rail', x: ox, y: oy, z: oz });
   };
 
+  /** Titan radial barrage: `count` bolts in a full ring around the walker with a slowly rotating offset. */
+  const spawnRing = (e: AiEnemy, count: number, damage: number, speed: number): void => {
+    const ox = e.x;
+    const oy = e.y + e.height * 0.5;
+    const oz = e.z;
+    const off = e.bobPhase * 1.7;
+    for (let i = 0; i < count; i++) {
+      const a = off + (i / count) * Math.PI * 2;
+      ai.shots.push({
+        id: ai.nextShotId++,
+        kind: 'bolt',
+        x: ox + Math.sin(a) * 3.6,
+        y: oy,
+        z: oz + Math.cos(a) * 3.6,
+        vx: Math.sin(a) * speed,
+        vy: 0,
+        vz: Math.cos(a) * speed,
+        damage,
+        life: 3.4,
+        age: 0,
+        blast: 0,
+        maxSpeed: speed,
+        accel: 0,
+        turn: 0,
+      });
+    }
+    events.push({ type: 'enemyFire', id: e.id, shotKind: 'bolt', x: ox, y: oy, z: oz });
+  };
+
   /** Boss bolt fan: count bolts spread horizontally across `spread` radians, aimed at the player. */
   const spawnFan = (e: AiEnemy, count: number, spread: number, damage: number, speed: number): void => {
     const fwX = -Math.sin(e.yaw);
@@ -695,13 +781,25 @@ export function stepAi(
     } else {
       e.bobPhase += Math.hypot(e.vx, e.vz) * dt * 0.45;
     }
-    if (e.kind === 'boss') {
+    if (e.kind === 'boss' || e.kind === 'titan') {
       const frac = e.ap / e.maxAp;
-      const phase = frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3;
+      const isTitan = e.kind === 'titan';
+      const phase = isTitan ? (frac > 0.7 ? 1 : frac > 0.4 ? 2 : 3) : frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3;
       if (e.bossPhase === 0) e.bossPhase = 1;
       if (phase > e.bossPhase) {
         e.bossPhase = phase;
-        e.fanCooldown = Math.min(e.fanCooldown, 0.8);
+        e.fanCooldown = isTitan ? 1.4 : Math.min(e.fanCooldown, 0.8);
+        if (isTitan) {
+          e.radialCooldown = 1.6;
+          e.salvoLeft = 0;
+          e.burstLeft = 0;
+          e.stompWindup = 0;
+          const add: EnemyKind = phase === 2 ? 'drone' : 'rusher';
+          events.push(
+            { type: 'summon', id: e.id, kind: add, x: e.x + 8, z: e.z + 4 },
+            { type: 'summon', id: e.id, kind: add, x: e.x - 8, z: e.z + 4 },
+          );
+        }
         events.push({ type: 'bossPhase', id: e.id, phase, x: e.x, y: e.y + e.height * 0.6, z: e.z });
       }
     }
@@ -731,6 +829,7 @@ export function stepAi(
       e.evadeTimer = 0;
       e.retreatTimer = 0;
       e.repositionTimer = 0;
+      e.stompWindup = 0;
     }
 
     // --- patrol: walk between waypoints, detect the player by sight
@@ -1053,6 +1152,88 @@ export function stepAi(
           e.fanCooldown = ph.fanCooldown;
           spawnFan(e, ph.fanCount, ph.fanSpread, ph.fanDamage, ph.fanSpeed);
         }
+      } else if (e.kind === 'titan') {
+        // COLOSSUS: walking siege platform. Phases escalate cannons, radial barrages, rocket salvos,
+        // a close-range stomp shockwave and summon escorts (drones in phase 2, rushers in phase 3).
+        const tp = TITAN_PHASES[clamp(e.bossPhase - 1, 0, 2)];
+        const mspd = t.speed * tp.speedMul;
+        if (!los || distP > t.rangeMax) {
+          dvx = dirPx * mspd;
+          dvz = dirPz * mspd;
+          wantsMove = true;
+        } else if (distP < t.rangeMin) {
+          dvx = -dirPx * mspd * 0.7;
+          dvz = -dirPz * mspd * 0.7;
+          wantsMove = true;
+        } else {
+          e.strafeTimer -= dt;
+          if (e.strafeTimer <= 0) {
+            e.strafeDir *= -1;
+            e.strafeTimer = 3.2 + ((e.id * 3) % 5) * 0.2;
+          }
+          dvx = -dirPz * e.strafeDir * mspd * 0.5;
+          dvz = dirPx * e.strafeDir * mspd * 0.5;
+          wantsMove = true;
+        }
+        if (e.fireCooldown > 0) e.fireCooldown -= dt;
+        if (e.fanCooldown > 0) e.fanCooldown -= dt;
+        if (e.radialCooldown > 0) e.radialCooldown -= dt;
+        if (e.stompCooldown > 0) e.stompCooldown -= dt;
+        const facing = Math.abs(wrapAngle(faceYaw - e.yaw));
+        // queued rockets of the current salvo
+        if (e.salvoLeft > 0) {
+          if (playerDead) {
+            e.salvoLeft = 0;
+          } else {
+            e.salvoTimer -= dt;
+            if (e.salvoTimer <= 0) {
+              e.salvoLeft--;
+              e.salvoTimer = 0.28;
+              launchRocket(e, t);
+            }
+          }
+        }
+        // twin-cannon bursts (fan widens with every phase)
+        if (e.burstLeft > 0) {
+          e.burstTimer -= dt;
+          if (e.burstTimer <= 0) {
+            e.burstLeft--;
+            e.burstTimer = 0.22;
+            spawnFan(e, tp.cannonCount, tp.cannonSpread, tp.cannonDamage, tp.cannonSpeed);
+          }
+        } else if (e.fireCooldown <= 0 && los && !playerDead && distP < 70 && facing < 0.4) {
+          e.burstLeft = tp.cannonBurst;
+          e.burstTimer = 0;
+          e.fireCooldown = tp.cannonCd;
+        }
+        // rocket salvos
+        if (e.fanCooldown <= 0 && e.salvoLeft <= 0 && los && !playerDead && distP < 75 && facing < 0.55) {
+          e.fanCooldown = t.rocketCooldown * tp.rocketMul;
+          launchRocket(e, t);
+          e.salvoLeft = tp.rocketSalvo - 1;
+          e.salvoTimer = 0.28;
+        }
+        // phase 2+: radial bolt rings
+        if (tp.radialCount > 0 && e.radialCooldown <= 0 && los && !playerDead && distP < 65) {
+          e.radialCooldown = tp.radialCd;
+          spawnRing(e, tp.radialCount, tp.radialDamage, tp.radialSpeed);
+        }
+        // stomp shockwave when the player hugs the hull
+        if (e.stompWindup > 0) {
+          e.stompWindup -= dt;
+          if (e.stompWindup <= 0) {
+            const rad = tp.stompRadius;
+            events.push({ type: 'explosion', x: e.x, y: 1.0, z: e.z, radius: rad });
+            if (!playerDead && distP < rad) {
+              const k = clamp(1 - distP / rad, 0.3, 1);
+              hitPlayer(tp.stompDamage * k, e.x, e.y + 1, e.z);
+            }
+          }
+        } else if (e.stompCooldown <= 0 && !playerDead && distP < tp.stompRadius * 0.85) {
+          e.stompWindup = 0.6;
+          e.stompCooldown = tp.stompCd;
+          events.push({ type: 'enemyWindup', id: e.id, x: e.x, y: e.y + 1.2, z: e.z });
+        }
       } else if (e.kind === 'turret') {
         // turret: stationary; turns toward the player and fires bursts once on target
         if (e.burstLeft > 0) {
@@ -1088,7 +1269,12 @@ export function stepAi(
       const maxTurn = t.turnRate * dt;
       e.yaw = wrapAngle(e.yaw + clamp(diff, -maxTurn, maxTurn));
     }
-    const phaseDef = e.kind === 'boss' ? BOSS_PHASES[clamp(e.bossPhase - 1, 0, 2)] : null;
+    const phaseDef =
+      e.kind === 'boss'
+        ? BOSS_PHASES[clamp(e.bossPhase - 1, 0, 2)]
+        : e.kind === 'titan'
+          ? TITAN_PHASES[clamp(e.bossPhase - 1, 0, 2)]
+          : null;
     // Evasive sidesteps accelerate much harder so the juke reads as a sharp, sudden break.
     const evadeAcc = e.evadeTimer > 0 ? 2.4 : 1;
     const acc = t.accel * (phaseDef ? phaseDef.speedMul : 1) * evadeAcc * dt;

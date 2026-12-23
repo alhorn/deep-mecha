@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import './style.css';
-import { collideArena, getColliders, getMap, getSolidBoxes } from './sim/arena.ts';
+import { MAP_WEATHER, collideArena, getColliders, getMap, getSolidBoxes } from './sim/arena.ts';
 import type { ArenaThemeId, Box, MapId, SolidBox } from './sim/arena.ts';
+import { createDestructibles, damagePropsInRadius, propCollider, propSolid, segmentHitProp } from './sim/props.ts';
+import type { DestructibleProp } from './sim/props.ts';
 import { createMechState, stepMech, wrapAngle } from './sim/mech.ts';
 import type { MechStats } from './sim/mech.ts';
 import { createCombatState, enemyCenter, stepCombat } from './sim/combat.ts';
 import { resolveCamera } from './sim/camera.ts';
 import type { CombatContext, CombatEvent, CombatState } from './sim/combat.ts';
-import { stepAi } from './sim/ai.ts';
+import { createEnemy, stepAi } from './sim/ai.ts';
 import type { AiEnemy, AiEvent, AiState, EnemyKind } from './sim/ai.ts';
 import { BLADES, PAINTS, getFrameStats, loadBuild, saveBuild } from './sim/build.ts';
 import type { Build } from './sim/build.ts';
@@ -37,10 +39,11 @@ import {
   poseMech,
 } from './render/mechMesh.ts';
 import type { MechPalette, MechRig, MechVisualOptions } from './render/mechMesh.ts';
-import { applyWorldTheme, buildWorld, disposeWorld } from './render/world.ts';
+import { addScorch, applyWorldTheme, breakWorldProp, buildWorld, disposeWorld, resetWorldProps } from './render/world.ts';
 import type { WorldHandle } from './render/world.ts';
-import { createDroneProp, createGeneratorProp, createTurretProp } from './render/props.ts';
+import { createDroneProp, createGeneratorProp, createTitanProp, createTurretProp } from './render/props.ts';
 import { Effects } from './render/effects.ts';
+import { Weather } from './render/weather.ts';
 import { Ps1Renderer } from './render/postfx.ts';
 import { Input } from './game/input.ts';
 import type { ControlState } from './game/input.ts';
@@ -55,7 +58,7 @@ const VIEW_H = 270;
 const FIXED_DT = 1 / 60;
 const MISSILE_FORWARD = new THREE.Vector3(0, 0, -1);
 
-type MechEnemyKind = Exclude<EnemyKind, 'turret' | 'generator' | 'drone'>;
+type MechEnemyKind = Exclude<EnemyKind, 'turret' | 'generator' | 'drone' | 'titan'>;
 
 const BOSS_COLORS: Partial<MechPalette> = {
   armor: 0x7c2d2a,
@@ -166,6 +169,14 @@ class Game {
   private arenaHalf = 32;
   /** Solid boxes + overhead slabs/pipes the third-person camera must not clip through. */
   private camBlockers: SolidBox[] = [];
+  private readonly weather: Weather;
+  /** Destructible props of the current arena (alive ones are appended to colliders/solids/camBlockers). */
+  private destructibles: DestructibleProp[] = [];
+  private baseColliders: Box[] = [];
+  private baseSolidBoxes: SolidBox[] = [];
+  private baseCamBlockers: SolidBox[] = [];
+  /** Chained prop explosions deferred to the next fixed step. */
+  private pendingPropBlasts: Array<{ x: number; y: number; z: number; radius: number; damage: number }> = [];
   private readonly hudEl = getEl('hud');
   private readonly hintEl = getEl('lock-hint');
   private readonly hintMissionEl = getEl('hint-mission');
@@ -234,6 +245,7 @@ class Game {
     this.input = new Input(canvas);
     this.ps1 = new Ps1Renderer(this.renderer, VIEW_W, VIEW_H);
     this.effects = new Effects(this.scene);
+    this.weather = new Weather(this.scene);
 
     // Blade swipe visual, parented to the current mech root and swept during a swing.
     this.bladeRing = new THREE.Mesh(
@@ -291,11 +303,11 @@ class Game {
     if (this.mapId !== id || !this.world) {
       if (this.world) disposeWorld(this.scene, this.world);
       this.world = buildWorld(this.scene, map);
-      this.colliders = getColliders(id);
-      this.solidBoxes = getSolidBoxes(id);
-      this.camBlockers = [...this.solidBoxes];
+      this.baseColliders = getColliders(id);
+      this.baseSolidBoxes = getSolidBoxes(id);
+      this.baseCamBlockers = [...this.baseSolidBoxes];
       for (const o of map.overheads) {
-        this.camBlockers.push({
+        this.baseCamBlockers.push({
           minX: o.x - o.w / 2,
           maxX: o.x + o.w / 2,
           minY: o.y,
@@ -304,6 +316,8 @@ class Game {
           maxZ: o.z + o.d / 2,
         });
       }
+      this.destructibles = createDestructibles(map);
+      this.refreshDynamicColliders();
       this.mapId = id;
       this.arenaHalf = map.half;
       // Large maps need a farther far-plane so distant walls are not clipped before the fog hides them.
@@ -312,6 +326,70 @@ class Game {
       this.minimap.setMap(map);
     }
     applyWorldTheme(this.scene, this.world, theme);
+    // Weather is created after the initial setMap() call in the constructor, hence the guard.
+    this.weather?.setMode(MAP_WEATHER[id] ?? 'clear', this.camera.position);
+  }
+
+  /** Rebuild the collision / raycast / camera lists: static arena data + alive destructible props. */
+  private refreshDynamicColliders(): void {
+    const alive = this.destructibles.filter((p) => p.alive);
+    this.colliders = [...this.baseColliders, ...alive.map(propCollider)];
+    this.solidBoxes = [...this.baseSolidBoxes, ...alive.map(propSolid)];
+    this.camBlockers = [...this.baseCamBlockers, ...alive.map(propSolid)];
+  }
+
+  /** Restore all destructible props and clear rubble/scorches (entering hangar / deploying). */
+  private resetProps(): void {
+    this.destructibles = createDestructibles(getMap(this.missionDef.map));
+    this.refreshDynamicColliders();
+    resetWorldProps(this.world);
+    this.pendingPropBlasts = [];
+  }
+
+  /** Damage destructible props in a blast, upgrading destroyed ones to chain explosions. */
+  private applyPropBlast(x: number, y: number, z: number, radius: number, damage: number): void {
+    const hits = damagePropsInRadius(this.destructibles, x, y, z, radius, damage);
+    let changed = false;
+    for (const hit of hits) {
+      if (!hit.killed) continue;
+      changed = true;
+      this.onPropDestroyed(hit.index);
+    }
+    if (changed) this.refreshDynamicColliders();
+  }
+
+  private onPropDestroyed(index: number): void {
+    const p = this.destructibles[index];
+    if (!p) return;
+    breakWorldProp(this.world, index);
+    const blast = Math.max(p.w, p.d) * 0.55 + 2.4;
+    this.effects.addExplosion({ x: p.x, y: 1.4, z: p.z }, blast * 0.55);
+    this.effects.addSpark({ x: p.x, y: 1.3, z: p.z }, 0xffb347, 1.3);
+    addScorch(this.world, p.x, p.z, blast * 0.55);
+    // The blast hurts nearby hostiles (a well-placed crate can finish a weakened enemy).
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const d = Math.hypot(e.x - p.x, e.z - p.z);
+      const reach = blast + e.radius;
+      if (d < reach) this.damageEnemy(e, Math.max(1, Math.round(170 * Math.max(0.35, 1 - d / reach))));
+    }
+    if (this.gameState === 'playing') {
+      this.pendingPropBlasts.push({ x: p.x, y: 1.2, z: p.z, radius: blast * 0.9, damage: 170 });
+    }
+  }
+
+  /** Direct damage applied outside stepCombat (prop explosions, titan adds etc.). */
+  private damageEnemy(e: AiEnemy, amount: number): void {
+    if (!e.alive) return;
+    e.ap = Math.max(0, e.ap - amount);
+    this.enemyFlash.set(e.id, 0.12);
+    this.popups.spawn(`-${amount}`, e.x, e.y + e.height + 0.4, e.z, this.camera, e.ap <= 0 ? 'kill' : 'dmg');
+    if (e.ap <= 0) {
+      e.alive = false;
+      e.respawnTimer = Number.POSITIVE_INFINITY;
+      this.combat.kills += 1;
+      this.effects.addSpark({ x: e.x, y: e.y + e.height * 0.55, z: e.z }, 0xff7a3c, 1.0);
+    }
   }
 
   private applyBuildToRig(): void {
@@ -361,6 +439,9 @@ class Game {
       visual = { root: prop.root, coreMat: prop.coreMat, baseScale: 1 };
     } else if (e.kind === 'drone') {
       const prop = createDroneProp();
+      visual = { root: prop.root, coreMat: prop.coreMat, rotors: prop.rotors, baseScale: 1 };
+    } else if (e.kind === 'titan') {
+      const prop = createTitanProp();
       visual = { root: prop.root, coreMat: prop.coreMat, rotors: prop.rotors, baseScale: 1 };
     } else {
       const look = ENEMY_LOOKS[e.kind];
@@ -438,6 +519,7 @@ class Game {
     this.missionDef = getMission(this.progress.selected);
     this.build = sanitizeOwnedBuild(this.build, this.progress);
     this.setMap(this.missionDef.map, this.missionDef.theme);
+    this.resetProps();
     const spawn = getMap(this.missionDef.map).spawn;
     this.mech = createMechState(spawn.x, spawn.z);
     this.aimYaw = spawn.yaw;
@@ -463,6 +545,7 @@ class Game {
     saveBuild(this.build);
     this.stats = getFrameStats(this.build.frame);
     this.setMap(def.map, def.theme);
+    this.resetProps();
     this.clearProjectilesAndFx();
     this.combat = createCombatState(this.build);
     const spawn = getMap(def.map).spawn;
@@ -620,6 +703,10 @@ class Game {
           this.missionTime += FIXED_DT;
           const missionEvents = stepMission(this.mission, this.enemies, FIXED_DT, m);
           if (missionEvents.length > 0) this.handleMissionEvents(missionEvents);
+          if (this.pendingPropBlasts.length > 0 && this.gameState === 'playing') {
+            const blasts = this.pendingPropBlasts.splice(0);
+            for (const b of blasts) this.applyPropBlast(b.x, b.y, b.z, b.radius, b.damage);
+          }
         }
       } else {
         this.updateCamera(FIXED_DT);
@@ -660,6 +747,7 @@ class Game {
       yawVel: 0,
     });
     this.bladeGroup.visible = false;
+    this.weather.update(dt, this.camera.position, this.elapsed);
     this.effects.update(dt);
     this.ps1.render(this.scene, this.camera);
   }
@@ -787,6 +875,14 @@ class Game {
           this.effects.addTracer(ev.origin, ev.end, tracerColor);
           this.effects.addSpark(ev.origin, tracerColor, 0.4);
           if (!ev.hit) this.effects.addSpark(ev.end, tracerColor, 0.28);
+          // Shots that did not hit a hostile may have struck a destructible crate.
+          if (!ev.hit) {
+            const propHit = segmentHitProp(this.destructibles, ev.origin.x, ev.origin.y, ev.origin.z, ev.end.x, ev.end.y, ev.end.z);
+            if (propHit) {
+              this.effects.addSpark(ev.end, 0xffe08a, 0.5);
+              this.applyPropBlast(ev.end.x, ev.end.y, ev.end.z, 1.2, this.combat.loadout.rifle.damage);
+            }
+          }
           break;
         case 'damage': {
           this.enemyFlash.set(ev.enemyId, 0.12);
@@ -796,6 +892,8 @@ class Game {
         }
         case 'explosion':
           this.effects.addExplosion(ev, ev.radius);
+          addScorch(this.world, ev.x, ev.z, Math.min(3.4, ev.radius * 0.6));
+          this.applyPropBlast(ev.x, ev.y, ev.z, ev.radius + 0.6, this.combat.loadout.missile.damage);
           break;
         case 'respawn': {
           const e = this.enemies.find((en) => en.id === ev.enemyId);
@@ -837,12 +935,28 @@ class Game {
             ev.shotKind === 'rocket' ? 0.6 : ev.shotKind === 'rail' ? 1.0 : 0.35,
           );
           break;
-        case 'bossPhase':
-          this.effects.addExplosion({ x: ev.x, y: ev.y, z: ev.z }, 4.2);
+        case 'bossPhase': {
+          const who = this.enemies.find((en) => en.id === ev.id);
+          const titan = who?.kind === 'titan';
+          this.effects.addExplosion({ x: ev.x, y: ev.y, z: ev.z }, titan ? 6.2 : 4.2);
           this.enemyFlash.set(ev.id, 0.3);
-          this.popups.spawn(`PHASE ${ev.phase}`, ev.x, ev.y + 2.6, ev.z, this.camera, 'warn');
-          this.hud.announce(`ACE — PHASE ${ev.phase} // ${ev.phase === 2 ? 'ASSAULT' : 'OVERDRIVE'}`);
+          this.popups.spawn(`PHASE ${ev.phase}`, ev.x, ev.y + (titan ? 4.2 : 2.6), ev.z, this.camera, 'warn');
+          const tag = ev.phase === 2 ? (titan ? 'BARRAGE' : 'ASSAULT') : 'OVERDRIVE';
+          this.hud.announce(`${who?.name ?? 'ACE'} — PHASE ${ev.phase} // ${tag}`);
           break;
+        }
+        case 'summon': {
+          // The COLOSSUS calls escorts: spawn them next to the boss with fresh, non-colliding ids.
+          let id = this.mission ? this.mission.nextEnemyId : 1;
+          for (const en of this.enemies) id = Math.max(id, en.id + 1);
+          if (this.mission) this.mission.nextEnemyId = id + 1;
+          const add = createEnemy(ev.kind, id, ev.x, ev.z, [{ x: ev.x, z: ev.z }]);
+          add.yaw = Math.atan2(-(this.mech.x - ev.x), -(this.mech.z - ev.z));
+          this.enemies.push(add);
+          this.addEnemyVisual(add);
+          this.effects.addSpark({ x: ev.x, y: add.y + 1.8, z: ev.z }, 0xffb347, 1.3);
+          break;
+        }
         case 'enemySwing':
           if (ev.hit) {
             this.effects.addSpark({ x: this.mech.x, y: this.mech.y + 2.5, z: this.mech.z }, 0xff6a3a, 1.2);
@@ -850,6 +964,9 @@ class Game {
           break;
         case 'explosion':
           this.effects.addExplosion(ev, ev.radius);
+          addScorch(this.world, ev.x, ev.z, Math.min(4.2, ev.radius * 0.55));
+          // Enemy rockets and the COLOSSUS stomp shatter crates and can trigger chain reactions.
+          this.applyPropBlast(ev.x, ev.y, ev.z, ev.radius + 0.5, Math.max(90, ev.radius * 26));
           break;
         case 'playerHit':
           this.hurtTimer = 0.35;
@@ -978,6 +1095,7 @@ class Game {
       }
     }
 
+    this.weather.update(dt, this.camera.position, this.elapsed);
     this.effects.update(dt);
 
     // Hurt vignette fade.

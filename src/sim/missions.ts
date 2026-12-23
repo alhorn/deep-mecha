@@ -18,7 +18,8 @@ export type MissionId =
   | 'op06'
   | 'op07'
   | 'op08'
-  | 'op09';
+  | 'op09'
+  | 'op10';
 export type Rank = 'S' | 'A' | 'B' | 'C';
 
 export interface SpawnPoint {
@@ -492,6 +493,41 @@ export const MISSIONS: MissionDef[] = [
     theme: 'dusk',
     unlockAfter: 'op08',
   },
+  {
+    id: 'op10',
+    code: 'OP-10',
+    name: 'THE CRUCIBLE',
+    objective: 'assassinate',
+    map: 'crucible',
+    brief: 'DESTROY THE COLOSSUS',
+    intel: 'The COLOSSUS siege walker guards the Obsidian Crucible. Break its armour, dodge the rings and stomps, and bring the reactor core down.',
+    waves: [
+      {
+        at: 0,
+        spawns: [sp('titan', 0, -14, wp([0, -14], [0, -4], [0, -14]), { role: 'target' })],
+      },
+      {
+        at: 45,
+        spawns: [
+          sp('shooter', -44, 30, wp([-44, 30], [-34, 20], [-44, 30])),
+          sp('rusher', 44, 30, wp([44, 30], [34, 22], [44, 30])),
+        ],
+      },
+      {
+        at: 90,
+        spawns: [
+          sp('sniper', 40, -40, wp([40, -40], [30, -36], [40, -40])),
+          sp('drone', -38, -38, wp([-38, -38], [-26, -30], [-38, -38])),
+        ],
+      },
+    ],
+    engageDelay: 1.6,
+    reward: 80000,
+    parTime: 210,
+    parAp: 0.45,
+    theme: 'dusk',
+    unlockAfter: 'op09',
+  },
 ];
 
 export const FIRST_MISSION: MissionId = 'op01';
@@ -724,7 +760,8 @@ export function missionHostileInfo(state: MissionState, enemies: AiEnemy[]): Mis
     if (!target) return { text: 'TARGET INBOUND', clear: false };
     if (!target.alive) return { text: 'TARGET DOWN', clear: true };
     const escorts = enemies.filter((e) => e.alive && !state.targetIds.includes(e.id)).length;
-    const phase = target.kind === 'boss' && target.bossPhase > 1 ? `PHASE ${target.bossPhase} · ` : '';
+    const phase =
+      (target.kind === 'boss' || target.kind === 'titan') && target.bossPhase > 1 ? `PHASE ${target.bossPhase} · ` : '';
     return {
       text: `${phase}TARGET AP ${Math.ceil(target.ap)}${escorts > 0 ? ` · ESCORTS ${escorts}` : ''}`,
       clear: false,

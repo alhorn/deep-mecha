@@ -153,3 +153,97 @@ export function createDroneProp(): EnemyProp & { rotors: THREE.Object3D[] } {
 
   return { root, coreMat, rotors };
 }
+
+/** COLOSSUS: quadruped siege walker (final boss). Origin at feet, front faces -Z. */
+export function createTitanProp(): EnemyProp & { rotors: THREE.Object3D[] } {
+  const root = new THREE.Group();
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1e242c, flatShading: true });
+  const armor = new THREE.MeshLambertMaterial({ color: 0x343d4a, flatShading: true });
+  const armorLight = new THREE.MeshLambertMaterial({ color: 0x596574, flatShading: true });
+  const ivory = new THREE.MeshLambertMaterial({ color: 0xd8d0ba, flatShading: true });
+  const accent = new THREE.MeshLambertMaterial({ color: 0xff7a3c, flatShading: true });
+  const metal = new THREE.MeshLambertMaterial({ color: 0x8a929a, flatShading: true });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xff7a3c });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
+
+  // Four articulated legs: hip -> knee (outward) -> foot pad.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const hipX = sx * 2.0;
+      const hipY = 3.5;
+      const hipZ = sz * 1.7;
+      const kneeX = sx * 4.0;
+      const kneeY = 2.2;
+      const kneeZ = sz * 2.3;
+      const footX = sx * 4.4;
+      const footZ = sz * 2.7;
+      part(root, new THREE.SphereGeometry(0.55, 7, 5), dark, hipX, hipY, hipZ);
+      const ul = Math.hypot(kneeX - hipX, kneeY - hipY, kneeZ - hipZ);
+      const upper = part(root, new THREE.BoxGeometry(0.75, ul, 0.95), armor, (hipX + kneeX) / 2, (hipY + kneeY) / 2, (hipZ + kneeZ) / 2);
+      upper.lookAt(kneeX, kneeY, kneeZ);
+      upper.rotateX(Math.PI / 2);
+      part(root, new THREE.BoxGeometry(0.5, ul * 0.7, 0.4), ivory, (hipX + kneeX) / 2, (hipY + kneeY) / 2 + 0.2, (hipZ + kneeZ) / 2);
+      part(root, new THREE.SphereGeometry(0.58, 7, 5), dark, kneeX, kneeY, kneeZ);
+      part(root, new THREE.CylinderGeometry(0.3, 0.3, 1.15, 6), metal, kneeX, kneeY, kneeZ, 0, 0, Math.PI / 2);
+      part(root, new THREE.BoxGeometry(0.3, 1.0, 0.55), accent, kneeX + sx * 0.2, kneeY + 0.35, kneeZ);
+      const fl = Math.hypot(footX - kneeX, 0.35 - kneeY, footZ - kneeZ);
+      const shin = part(root, new THREE.BoxGeometry(0.6, fl, 0.75), armorLight, (kneeX + footX) / 2, (kneeY + 0.35) / 2, (kneeZ + footZ) / 2);
+      shin.lookAt(footX, 0.35, footZ);
+      shin.rotateX(Math.PI / 2);
+      part(root, new THREE.BoxGeometry(1.6, 0.5, 2.0), dark, footX, 0.25, footZ);
+      part(root, new THREE.BoxGeometry(1.8, 0.16, 2.2), armorLight, footX, 0.08, footZ);
+      part(root, new THREE.BoxGeometry(0.9, 0.5, 1.0), armor, footX - sx * 0.3, 0.55, footZ - sz * 0.3);
+    }
+  }
+
+  // Hull, top deck, front cockpit block with visor.
+  part(root, new THREE.BoxGeometry(4.6, 1.9, 3.8), armor, 0, 4.3, 0);
+  part(root, new THREE.BoxGeometry(3.6, 0.5, 3.0), armorLight, 0, 5.45, 0.1);
+  part(root, new THREE.BoxGeometry(4.9, 0.35, 4.1), dark, 0, 3.32, 0);
+  part(root, new THREE.BoxGeometry(2.7, 0.85, 0.55), ivory, 0, 4.72, -2.0);
+  part(root, new THREE.BoxGeometry(0.8, 0.55, 0.36), dark, 0, 4.5, -2.2);
+  part(root, new THREE.BoxGeometry(2.2, 0.22, 0.16), glowMat, 0, 4.58, -2.36);
+  // Reactor core in a rib cage on the lower front hull (the glowing weak point).
+  part(root, new THREE.CylinderGeometry(1.08, 1.08, 0.5, 8), dark, 0, 3.7, -1.95, Math.PI / 2);
+  part(root, new THREE.SphereGeometry(0.86, 8, 5), coreMat, 0, 3.7, -2.12);
+  for (const bx of [-0.62, 0, 0.62]) part(root, new THREE.BoxGeometry(0.18, 1.55, 0.22), dark, bx, 3.7, -2.58);
+
+  // Twin siege cannons on the shoulders.
+  for (const sx of [-1.55, 1.55]) {
+    part(root, new THREE.BoxGeometry(1.15, 1.05, 2.4), dark, sx, 5.3, -0.4);
+    part(root, new THREE.CylinderGeometry(0.36, 0.4, 3.4, 8), armorLight, sx, 5.25, -2.6, Math.PI / 2);
+    part(root, new THREE.CylinderGeometry(0.48, 0.48, 0.5, 8), armor, sx, 5.25, -1.2, Math.PI / 2);
+    part(root, new THREE.CylinderGeometry(0.54, 0.46, 0.72, 8), dark, sx, 5.3, -4.35, Math.PI / 2);
+    part(root, new THREE.CylinderGeometry(0.4, 0.4, 0.16, 8), accent, sx, 5.3, -4.74, Math.PI / 2);
+  }
+  // Flank missile pods (2x2 tubes facing forward).
+  for (const sx of [-1, 1]) {
+    part(root, new THREE.BoxGeometry(1.0, 1.15, 2.6), armor, sx * 2.75, 4.6, 0.3);
+    part(root, new THREE.BoxGeometry(1.06, 0.2, 2.0), ivory, sx * 2.75, 5.24, 0.3);
+    for (const oy of [-0.26, 0.26]) {
+      for (const ox of [-0.22, 0.22]) {
+        part(root, new THREE.CylinderGeometry(0.16, 0.16, 0.22, 6), dark, sx * 2.75 + ox, 4.6 + oy, -1.07, Math.PI / 2);
+        part(root, new THREE.CylinderGeometry(0.09, 0.09, 0.06, 6), accent, sx * 2.75 + ox, 4.6 + oy, -1.2, Math.PI / 2);
+      }
+    }
+  }
+  // Engine deck and exhaust stacks.
+  part(root, new THREE.BoxGeometry(3.6, 0.9, 1.6), dark, 0, 4.9, 1.7);
+  for (const sx of [-1.2, 1.2]) {
+    part(root, new THREE.CylinderGeometry(0.36, 0.42, 2.2, 7), armor, sx, 5.4, 2.3);
+    part(root, new THREE.CylinderGeometry(0.3, 0.3, 0.2, 7), accent, sx, 6.55, 2.3);
+    part(root, new THREE.CylinderGeometry(0.2, 0.25, 0.5, 6), glowMat, sx, 6.85, 2.3);
+  }
+  for (const sx of [-0.55, 0.55]) part(root, new THREE.BoxGeometry(0.12, 0.7, 1.2), armorLight, sx, 6.2, 1.35);
+
+  // Rotating radar mast + dish.
+  const radar = new THREE.Group();
+  radar.position.set(0, 5.7, 0.9);
+  part(radar, new THREE.CylinderGeometry(0.14, 0.2, 1.2, 6), dark, 0, 0.6, 0);
+  part(radar, new THREE.CylinderGeometry(0.95, 0.95, 0.22, 10), armorLight, 0, 1.35, 0, 0.35);
+  part(radar, new THREE.CylinderGeometry(0.14, 0.14, 0.5, 6), accent, 0, 1.62, 0, 0.35);
+  part(radar, new THREE.BoxGeometry(1.7, 0.14, 0.2), armor, 0, 1.35, -0.55, 0.35);
+  root.add(radar);
+
+  return { root, coreMat, rotors: [radar] };
+}

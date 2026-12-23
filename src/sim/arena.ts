@@ -8,6 +8,9 @@ export const WALL_HEIGHT = 6;
 /** Lighting / atmosphere presets selectable per mission. */
 export type ArenaThemeId = 'day' | 'dusk' | 'night';
 
+/** Ambient weather effects (rendered by src/render/weather.ts). */
+export type WeatherId = 'clear' | 'snow' | 'rain' | 'dust' | 'embers';
+
 export type MapId =
   | 'yard'
   | 'training'
@@ -17,7 +20,8 @@ export type MapId =
   | 'harbor'
   | 'glacier'
   | 'grid'
-  | 'spire';
+  | 'spire'
+  | 'crucible';
 
 /** How the world renderer should dress a solid block. */
 export type ObstacleStyle = 'block' | 'wall' | 'building' | 'container';
@@ -505,7 +509,90 @@ export const MAPS: MapDef[] = [
     cylinders: SPIRE_CYLINDERS,
     overheads: SPIRE_OVERHEADS,
   },
+  {
+    id: 'crucible',
+    name: 'OBSIDIAN CRUCIBLE',
+    kind: 'FORGE',
+    half: 68,
+    wallHeight: 10,
+    theme: 'dusk',
+    spawn: { x: 0, z: 56, yaw: 0 },
+    obstacles: [
+      ob(-10, 44, 8, 2.2, 2.6, 0x4a5870, 'wall'),
+      ob(10, 44, 8, 2.2, 2.6, 0x4a5870, 'wall'),
+    ],
+    cylinders: [
+      cy(-38.8, -16.1, 2.4, 11, 0x3d4759),
+      cy(38.8, -16.1, 2.4, 11, 0x3d4759),
+      cy(-38.8, 16.1, 2.4, 11, 0x3d4759),
+      cy(38.8, 16.1, 2.4, 11, 0x3d4759),
+      cy(-16.1, -38.8, 2.4, 11, 0x3d4759),
+      cy(16.1, -38.8, 2.4, 11, 0x3d4759),
+      cy(-16.1, 38.8, 2.4, 11, 0x3d4759),
+      cy(16.1, 38.8, 2.4, 11, 0x3d4759),
+    ],
+    overheads: [
+      oh(0, -22, 64, 2.4, 12.5, 1.0, 0x2a3340, 'slab', true),
+      oh(0, 6, 2.4, 56, 12.8, 1.0, 0x2a3340, 'slab', true),
+    ],
+  },
 ];
+
+/** Ambient weather played on each map. */
+export const MAP_WEATHER: Record<MapId, WeatherId> = {
+  yard: 'clear',
+  training: 'clear',
+  fortress: 'dust',
+  reactor: 'rain',
+  canyon: 'dust',
+  harbor: 'rain',
+  glacier: 'snow',
+  grid: 'rain',
+  spire: 'embers',
+  crucible: 'embers',
+};
+
+/** A destructible prop: an obstacle box with hit points that can be blasted into rubble. */
+export interface DestructibleDef extends ArenaBoxDef {
+  hp: number;
+}
+
+const D = (x: number, z: number, w: number, d: number, h: number, color: number, hp: number): DestructibleDef => ({
+  x,
+  z,
+  w,
+  d,
+  h,
+  color,
+  hp,
+});
+
+/** Per-map destructible props (crates, fuel tanks, barricades); loaded into colliders/solids while alive. */
+export const MAP_DESTRUCTIBLES: Partial<Record<MapId, DestructibleDef[]>> = {
+  training: [D(-5.5, 4, 3, 3, 2.2, 0x5f6f86, 130), D(5.5, 4, 3, 3, 2.2, 0x5f6f86, 130)],
+  yard: [D(-8, 20, 3, 3, 2.2, 0x5f6f86, 120), D(8, 20, 3, 3, 2.2, 0x5f6f86, 120)],
+  fortress: [D(-16, 20, 3, 3, 2.4, 0x5b6880, 150), D(16, 20, 3, 3, 2.4, 0x5b6880, 150)],
+  reactor: [D(-10, 30, 3, 3, 2.4, 0x5f6f86, 150), D(10, 30, 3, 3, 2.4, 0x5f6f86, 150)],
+  canyon: [],
+  harbor: [D(14, -10, 6, 4, 3.2, 0x8a4b3a, 300), D(-14, 10, 6, 4, 3.2, 0x3f6170, 300)],
+  glacier: [D(-10, 18, 5, 4, 3.0, 0x6d8ea3, 200), D(10, 18, 5, 4, 3.0, 0x6d8ea3, 200)],
+  grid: [D(0, 12, 8, 4, 3.0, 0x6b6f4a, 260)],
+  spire: [D(-5, 34, 4, 4, 3.0, 0x556177, 220), D(5, 34, 4, 4, 3.0, 0x556177, 220)],
+  crucible: [
+    D(-12, -18, 5, 3, 3.0, 0x5a6677, 260),
+    D(12, -18, 5, 3, 3.0, 0x5a6677, 260),
+    D(-22, -4, 3, 6, 3.0, 0x5a6677, 260),
+    D(22, -4, 3, 6, 3.0, 0x5a6677, 260),
+    D(-22, 12, 3, 6, 3.0, 0x5a6677, 260),
+    D(22, 12, 3, 6, 3.0, 0x5a6677, 260),
+    D(-12, 28, 5, 3, 3.0, 0x5a6677, 260),
+    D(12, 28, 5, 3, 3.0, 0x5a6677, 260),
+  ],
+};
+
+export function getDestructibles(mapId: MapId = DEFAULT_MAP): DestructibleDef[] {
+  return MAP_DESTRUCTIBLES[mapId] ?? [];
+}
 
 const MAP_INDEX = new Map<MapId, MapDef>(MAPS.map((m) => [m.id, m]));
 
@@ -537,6 +624,9 @@ export function getColliders(mapId: MapId = DEFAULT_MAP): Box[] {
   }
   for (const c of def.cylinders) {
     boxes.push({ minX: c.x - c.r, maxX: c.x + c.r, minZ: c.z - c.r, maxZ: c.z + c.r, round: true });
+  }
+  for (const o of getDestructibles(mapId)) {
+    boxes.push({ minX: o.x - o.w / 2, maxX: o.x + o.w / 2, minZ: o.z - o.d / 2, maxZ: o.z + o.d / 2 });
   }
   return boxes;
 }
@@ -576,6 +666,16 @@ export function getSolidBoxes(mapId: MapId = DEFAULT_MAP): SolidBox[] {
   for (const c of def.cylinders) {
     const s = c.r * 0.86;
     boxes.push({ minX: c.x - s, maxX: c.x + s, minY: 0, maxY: c.h, minZ: c.z - s, maxZ: c.z + s });
+  }
+  for (const o of getDestructibles(mapId)) {
+    boxes.push({
+      minX: o.x - o.w / 2,
+      maxX: o.x + o.w / 2,
+      minY: 0,
+      maxY: o.h,
+      minZ: o.z - o.d / 2,
+      maxZ: o.z + o.d / 2,
+    });
   }
   return boxes;
 }

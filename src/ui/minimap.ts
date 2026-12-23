@@ -1,5 +1,6 @@
 // Small translucent tactical minimap: static map layer (pre-rendered once per arena) plus live blips.
 
+import { getDestructibles } from '../sim/arena.ts';
 import type { MapDef } from '../sim/arena.ts';
 
 export interface MinimapPlayer {
@@ -94,6 +95,12 @@ export class Minimap {
         Math.max(1, Math.round(o.w * s) - 1),
         Math.max(1, Math.round(o.d * s) - 1),
       );
+    }
+
+    // Destructible crates / barricades (amber tint).
+    g.fillStyle = 'rgba(230, 160, 90, 0.5)';
+    for (const o of getDestructibles(map.id)) {
+      g.fillRect(cx + (o.x - o.w / 2) * s, cy + (o.z - o.d / 2) * s, o.w * s, o.d * s);
     }
 
     // Round structures (towers, tanks, mesas, rock pillars).

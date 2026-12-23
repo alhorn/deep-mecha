@@ -8,6 +8,7 @@ import {
   collideArena,
   collideCircle,
   getColliders,
+  getDestructibles,
   getMap,
   getSolidBoxes,
   isMapId,
@@ -54,10 +55,10 @@ function runMission(def: MissionDef, seconds: number, dt = 1 / 60): {
 // Catalogue
 // ---------------------------------------------------------------------------
 
-test('mission catalogue: nine ordered missions with unique ids and a clean unlock chain', () => {
-  assert.equal(MISSIONS.length, 9);
-  assert.equal(new Set(MISSIONS.map((m) => m.id)).size, 9);
-  assert.equal(new Set(MISSIONS.map((m) => m.code)).size, 9);
+test('mission catalogue: ten ordered missions with unique ids and a clean unlock chain', () => {
+  assert.equal(MISSIONS.length, 10);
+  assert.equal(new Set(MISSIONS.map((m) => m.id)).size, 10);
+  assert.equal(new Set(MISSIONS.map((m) => m.code)).size, 10);
   assert.equal(new Set(MISSIONS.map((m) => m.objective)).size, 4);
   assert.equal(MISSIONS[0].unlockAfter, null);
   for (let i = 1; i < MISSIONS.length; i++) assert.equal(MISSIONS[i].unlockAfter, MISSIONS[i - 1].id);
@@ -65,7 +66,8 @@ test('mission catalogue: nine ordered missions with unique ids and a clean unloc
   assert.equal(nextMissionId('op05'), 'op06');
   assert.equal(nextMissionId('op06'), 'op07');
   assert.equal(nextMissionId('op08'), 'op09');
-  assert.equal(nextMissionId('op09'), null);
+  assert.equal(nextMissionId('op09'), 'op10');
+  assert.equal(nextMissionId('op10'), null);
   const overlap = (x: number, z: number, r: number, o: { x: number; z: number; w: number; d: number }): boolean =>
     x > o.x - o.w / 2 - r && x < o.x + o.w / 2 + r && z > o.z - o.d / 2 - r && z < o.z + o.d / 2 + r;
   const hitsRound = (x: number, z: number, r: number, c: { x: number; z: number; r: number }): boolean =>
@@ -92,6 +94,9 @@ test('mission catalogue: nine ordered missions with unique ids and a clean unloc
         for (const c of map.cylinders) {
           assert.ok(!hitsRound(s.x, s.z, r, c), `${m.id}: ${s.kind} spawn at ${s.x},${s.z} overlaps a round structure`);
         }
+        for (const d of getDestructibles(m.map)) {
+          assert.ok(!overlap(s.x, s.z, r, d), `${m.id}: ${s.kind} spawn at ${s.x},${s.z} overlaps a destructible prop`);
+        }
         // Every waypoint must also be reachable space (not inside rock/steel or outside the walls).
         for (const p of s.waypoints ?? []) {
           assert.ok(
@@ -104,21 +109,24 @@ test('mission catalogue: nine ordered missions with unique ids and a clean unloc
           for (const c of map.cylinders) {
             assert.ok(!hitsRound(p.x, p.z, r, c), `${m.id}: ${s.kind} waypoint at ${p.x},${p.z} overlaps a round structure`);
           }
+          for (const d of getDestructibles(m.map)) {
+            assert.ok(!overlap(p.x, p.z, r, d), `${m.id}: ${s.kind} waypoint at ${p.x},${p.z} overlaps a destructible prop`);
+          }
         }
       }
     }
   }
 });
 
-test('maps: nine distinct arenas, one per mission, larger than the old 64m yard', () => {
-  assert.equal(MAPS.length, 9);
-  assert.equal(new Set(MAPS.map((m) => m.id)).size, 9);
-  assert.equal(new Set(MAPS.map((m) => m.name)).size, 9);
+test('maps: ten distinct arenas, one per mission, larger than the old 64m yard', () => {
+  assert.equal(MAPS.length, 10);
+  assert.equal(new Set(MAPS.map((m) => m.id)).size, 10);
+  assert.equal(new Set(MAPS.map((m) => m.name)).size, 10);
   assert.deepEqual(
     MISSIONS.map((m) => m.map),
-    ['training', 'yard', 'fortress', 'reactor', 'canyon', 'harbor', 'glacier', 'grid', 'spire'],
+    ['training', 'yard', 'fortress', 'reactor', 'canyon', 'harbor', 'glacier', 'grid', 'spire', 'crucible'],
   );
-  assert.equal(new Set(MISSIONS.map((m) => m.map)).size, 9, 'every mission has its own map');
+  assert.equal(new Set(MISSIONS.map((m) => m.map)).size, 10, 'every mission has its own map');
   assert.equal(getMap('yard').half, ARENA_HALF, 'legacy yard keeps its size');
   const big = MAPS.filter((m) => m.half > 32);
   assert.ok(big.length >= 4, 'most maps are bigger than the original 64m yard');
@@ -142,12 +150,17 @@ test('maps: nine distinct arenas, one per mission, larger than the old 64m yard'
       assert.ok(Math.abs(c.z) + c.r <= m.half, `${m.id} cylinder ${c.x},${c.z} pokes through a wall`);
       assert.ok(c.r > 0 && c.h > 0);
     }
-    // Colliders and 3D solids match the map's walls + obstacles + round structures.
+    // Colliders and 3D solids match the map's walls + obstacles + round structures + destructible props.
+    const props = getDestructibles(m.id);
+    for (const d of props) {
+      assert.ok(d.hp > 0, `${m.id}: destructible needs hp`);
+      assert.ok(Math.abs(d.x) + d.w / 2 <= m.half && Math.abs(d.z) + d.d / 2 <= m.half, `${m.id}: destructible inside walls`);
+    }
     const cols = getColliders(m.id);
     const solids = getSolidBoxes(m.id);
-    assert.equal(cols.length, 4 + m.obstacles.length + m.cylinders.length);
+    assert.equal(cols.length, 4 + m.obstacles.length + m.cylinders.length + props.length);
     assert.equal(cols.filter((c) => c.round).length, m.cylinders.length, `${m.id}: round colliders`);
-    assert.equal(solids.length, 4 + m.obstacles.length + m.cylinders.length);
+    assert.equal(solids.length, 4 + m.obstacles.length + m.cylinders.length + props.length);
     assert.equal(solids[0].maxZ, -m.half, `${m.id}: north wall sits at -half`);
     assert.equal(solids[3].minX, m.half, `${m.id}: east wall sits at +half`);
     for (const s of solids) assert.ok(s.minY === 0 && s.maxY > 0);
@@ -155,7 +168,7 @@ test('maps: nine distinct arenas, one per mission, larger than the old 64m yard'
     for (const o of m.overheads) assert.ok(o.y > 0 && o.h > 0 && o.w > 0 && o.d > 0, `${m.id}: overhead sane`);
   }
   // The legacy default helpers still describe the original yard.
-  assert.equal(getColliders().length, 4 + ARENA_OBSTACLES.length);
+  assert.equal(getColliders().length, 4 + ARENA_OBSTACLES.length + getDestructibles('yard').length);
 });
 
 test('maps: round structures, non-square layouts, tunnels and overheads', () => {
@@ -739,4 +752,40 @@ test('late campaign: OP-07..OP-09 run on the three largest maps with distinct ob
   }
   assert.deepEqual(p.completed, MISSIONS.map((m) => m.id));
   assert.ok(p.credits >= 2500 + 6000 + 9000 + 10000 + 15000 + 25000 + 28000 + 32000 + 50000);
+});
+
+
+// ---------------------------------------------------------------------------
+// OP-10 THE CRUCIBLE: COLOSSUS final boss
+// ---------------------------------------------------------------------------
+
+test('op10 THE CRUCIBLE: COLOSSUS titan boss on its own arena; killing it wins with escorts alive', () => {
+  const def = getMission('op10');
+  assert.equal(def.code, 'OP-10');
+  assert.equal(def.objective, 'assassinate');
+  assert.equal(def.map, 'crucible');
+  assert.equal(def.unlockAfter, 'op09');
+  assert.equal(getMap('crucible').half, 68);
+  assert.deepEqual(def.waves.map((w) => w.at), [0, 45, 90]);
+  const { state, enemies } = runMission(def, 1);
+  assert.equal(enemies.length, 1);
+  const boss = enemies[0];
+  assert.equal(boss.kind, 'titan');
+  assert.equal(boss.name, 'COLOSSUS');
+  assert.equal(boss.maxAp, 9000);
+  assert.equal(state.targetIds.length, 1);
+  assert.ok(missionHostileInfo(state, enemies).text.startsWith('TARGET AP 9000'));
+  boss.bossPhase = 2;
+  boss.ap = 5000;
+  assert.equal(missionHostileInfo(state, enemies).text, 'PHASE 2 · TARGET AP 5000');
+  boss.alive = false;
+  boss.ap = 0;
+  assert.deepEqual(stepMission(state, enemies, 0.016), [{ type: 'victory' }]);
+  // The reinforcement waves are still authored even when the boss dies early.
+  const full = runMission(def, 91);
+  assert.equal(full.enemies.length, 5);
+  assert.deepEqual(
+    full.enemies.map((e) => e.kind).filter((k) => k !== 'titan').sort(),
+    ['drone', 'rusher', 'shooter', 'sniper'],
+  );
 });

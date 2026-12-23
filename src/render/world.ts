@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WALL_THICKNESS, getMap } from '../sim/arena.ts';
-import type { ArenaThemeId, MapDef } from '../sim/arena.ts';
+import { WALL_THICKNESS, getDestructibles, getMap } from '../sim/arena.ts';
+import type { ArenaThemeId, DestructibleDef, MapDef } from '../sim/arena.ts';
 
 interface ThemeDef {
   bg: number;
@@ -72,6 +72,23 @@ export interface WorldHandle {
   theme: ArenaThemeId;
   /** Playable half-extent of the arena this world was built for. */
   half: number;
+  /** Destructible props rendered in this arena (index matches sim/props.ts creation order). */
+  propDefs: DestructibleDef[];
+  propParts: THREE.Group[];
+  /** Rubble / scorch decals spawned by destroyed props and explosions. */
+  rubble: THREE.Object3D[];
+  scorches: THREE.Object3D[];
+}
+
+function disposeObject(obj: THREE.Object3D): void {
+  obj.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.geometry.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) m.dispose();
+    }
+  });
 }
 
 /** Apply one of the lighting/atmosphere presets (background, fog, lights, material tints). */
@@ -356,7 +373,99 @@ export function buildWorld(scene: THREE.Scene, map: MapDef = getMap()): WorldHan
     }
   }
 
-  const world: WorldHandle = { root, hemi, sun, groundMat, wallMat, trimMat, theme: 'day', half };
+  // Destructible props: crates / barricades with hazard stripes. Each prop is its own group so it can
+  // be hidden and replaced by rubble + a scorch decal when it is destroyed.
+  const propDefs = getDestructibles(map.id);
+  const propParts: THREE.Group[] = [];
+  for (const o of propDefs) {
+    const g = new THREE.Group();
+    g.position.set(o.x, 0, o.z);
+    const body = flat(o.color);
+    const cap = flat(new THREE.Color(o.color).multiplyScalar(1.42));
+    const addLocal = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material): void => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      g.add(mesh);
+    };
+    addLocal(o.w, o.h, o.d, 0, o.h / 2, 0, body);
+    addLocal(o.w + 0.14, 0.16, o.d + 0.14, 0, o.h + 0.08, 0, cap);
+    addLocal(o.w * 0.96, 0.26, o.d * 0.96, 0, o.h * 0.72, 0, flat(0xd8d0ba));
+    addLocal(o.w * 0.22, o.h * 0.9, 0.06, 0, o.h * 0.46, -o.d / 2 - 0.035, flat(0x1b222b));
+    addLocal(o.w * 0.22, o.h * 0.9, 0.06, 0, o.h * 0.46, o.d / 2 + 0.035, flat(0x1b222b));
+    addLocal(o.w * 0.2, 0.2, o.d * 0.24, 0, o.h * 0.34, -o.d / 2 - 0.06, flat(0xff7a3c));
+    root.add(g);
+    propParts.push(g);
+  }
+
+  const world: WorldHandle = {
+    root,
+    hemi,
+    sun,
+    groundMat,
+    wallMat,
+    trimMat,
+    theme: 'day',
+    half,
+    propDefs,
+    propParts,
+    rubble: [],
+    scorches: [],
+  };
   applyWorldTheme(scene, world, map.theme);
   return world;
+}
+
+/** Add a dark scorch decal on the ground (kept bounded so long fights stay cheap). */
+export function addScorch(world: WorldHandle, x: number, z: number, radius: number): void {
+  const geo = new THREE.CircleGeometry(Math.max(0.7, radius), 10);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0.55, depthWrite: false });
+  const m = new THREE.Mesh(geo, mat);
+  m.rotation.x = -Math.PI / 2;
+  m.rotation.z = (x * 1.7 + z * 0.9) % Math.PI;
+  m.position.set(x, 0.045 + world.scorches.length * 0.0008, z);
+  world.root.add(m);
+  world.scorches.push(m);
+  if (world.scorches.length > 30) {
+    const old = world.scorches.shift();
+    if (old) {
+      world.root.remove(old);
+      disposeObject(old);
+    }
+  }
+}
+
+/** Hide a destroyed prop, leave a rubble pile and a scorch mark. */
+export function breakWorldProp(world: WorldHandle, index: number): void {
+  const g = world.propParts[index];
+  const d = world.propDefs[index];
+  if (!g || !d) return;
+  g.visible = false;
+  const rubble = new THREE.Group();
+  rubble.position.set(d.x, 0, d.z);
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1b222b, flatShading: true });
+  const grey = new THREE.MeshLambertMaterial({ color: d.color, flatShading: true });
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(d.w * 0.82, 0.22, d.d * 0.82), grey);
+  slab.position.y = 0.11;
+  rubble.add(slab);
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1 + d.x;
+    const chunk = new THREE.Mesh(new THREE.BoxGeometry(d.w * 0.3, 0.2, d.d * 0.24), dark);
+    chunk.position.set(Math.cos(a) * d.w * 0.3, 0.3, Math.sin(a) * d.d * 0.3);
+    chunk.rotation.set(Math.sin(a) * 0.35, a, Math.cos(a) * 0.3);
+    rubble.add(chunk);
+  }
+  world.root.add(rubble);
+  world.rubble.push(rubble);
+  addScorch(world, d.x, d.z, Math.max(d.w, d.d) * 0.55);
+}
+
+/** Restore every prop and clear rubble/scorch decals (between missions). */
+export function resetWorldProps(world: WorldHandle): void {
+  for (const g of world.propParts) g.visible = true;
+  for (const o of [...world.rubble, ...world.scorches]) {
+    world.root.remove(o);
+    disposeObject(o);
+  }
+  world.rubble.length = 0;
+  world.scorches.length = 0;
 }
