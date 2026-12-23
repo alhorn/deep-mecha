@@ -112,6 +112,8 @@ export class HangarUI {
     this.selectedMission = missionId;
     this.render();
     this.root.classList.remove('hidden');
+    // With nine operations the list scrolls: keep the selected row visible.
+    this.missionRows.get(this.selectedMission)?.scrollIntoView?.({ block: 'nearest' });
   }
 
   hide(): void {

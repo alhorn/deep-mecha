@@ -8,7 +8,16 @@ export const WALL_HEIGHT = 6;
 /** Lighting / atmosphere presets selectable per mission. */
 export type ArenaThemeId = 'day' | 'dusk' | 'night';
 
-export type MapId = 'yard' | 'training' | 'fortress' | 'reactor' | 'canyon' | 'harbor';
+export type MapId =
+  | 'yard'
+  | 'training'
+  | 'fortress'
+  | 'reactor'
+  | 'canyon'
+  | 'harbor'
+  | 'glacier'
+  | 'grid'
+  | 'spire';
 
 /** How the world renderer should dress a solid block. */
 export type ObstacleStyle = 'block' | 'wall' | 'building' | 'container';
@@ -267,6 +276,124 @@ const HARBOR_OVERHEADS: OverheadDef[] = [
   oh(39, -42, 16, 1.6, 11.8, 1.2, 0x4c5a70),
 ];
 
+// --- Glacier Base (124x124m): research station buildings, fuel line, ice spires ---
+const GLACIER_OBSTACLES: ArenaBoxDef[] = [
+  ob(-20, -30, 16, 10, 6, 0x46546a, 'building'),
+  ob(16, -34, 14, 10, 5.5, 0x4b5a70, 'building'),
+  ob(0, -10, 12, 8, 5, 0x505f78, 'building'),
+  ob(-36, 14, 12, 4, 3.2, 0x3f6170, 'container'),
+  ob(-32, 22, 12, 4, 3.2, 0x8a4b3a, 'container'),
+  ob(34, 8, 4, 14, 3.4, 0x6b6f4a, 'container'),
+  ob(30, 26, 12, 4, 3.2, 0x8a4b3a, 'container'),
+  ob(-14, 26, 10, 2.2, 2.4, 0x4a5870, 'wall'),
+  ob(14, 30, 10, 2.2, 2.4, 0x4a5870, 'wall'),
+  ob(-24, 38, 4, 4, 2.4, 0x5f6f86),
+  ob(24, 42, 4, 4, 2.4, 0x5f6f86),
+];
+
+const GLACIER_CYLINDERS: CylinderDef[] = [
+  cy(-44, -16, 4.5, 9, 0x8fa9bd, false),
+  cy(-40, -40, 5.5, 11, 0x7d98ad, false),
+  cy(42, -44, 6, 12, 0x8fa9bd, false),
+  cy(46, -6, 4.2, 8.5, 0x7d98ad, false),
+  cy(-46, 34, 5, 8, 0x8fa9bd, false),
+  cy(48, 36, 4.6, 9, 0x7d98ad, false),
+  cy(-10, 8, 3, 6.5, 0x8fa9bd, false),
+  cy(12, 6, 2.6, 5.5, 0x7d98ad, false),
+  cy(-20, -4, 2.2, 4.5, 0x8fa9bd, false),
+  cy(26, -12, 3.2, 7, 0x7d98ad, false),
+  cy(-34, -30, 2.2, 5, 0x8a929a),
+  cy(28, -30, 2.2, 5, 0x8a929a),
+  cy(0, -44, 1.4, 13, 0x3a465c),
+  cy(-34, 18, 0.5, 4.2, 0x8a929a),
+];
+
+const GLACIER_OVERHEADS: OverheadDef[] = [
+  oh(0, -10, 13.4, 9, 5.0, 0.8, 0x46546a, 'slab', true),
+  oh(-2, -32, 26, 2.2, 5.6, 1.0, 0x4a5870, 'slab', true),
+  oh(-34, 8, 1.2, 26, 4.2, 1.0, 0x8a929a, 'pipe'),
+];
+
+// --- The Grid (132x132m): substation halls, cooling towers, transformer rows, pipe racks ---
+const GRID_OBSTACLES: ArenaBoxDef[] = [
+  ob(-36, -10, 12, 18, 6, 0x47556c, 'building'),
+  ob(36, -10, 12, 18, 6, 0x47556c, 'building'),
+  ob(0, -44, 22, 10, 6, 0x46546d, 'building'),
+  ob(-22, 14, 12, 4, 3.2, 0x6b6f4a, 'container'),
+  ob(22, 14, 12, 4, 3.2, 0x3f6170, 'container'),
+  ob(0, 30, 10, 3, 2.6, 0x5a6a83, 'wall'),
+  ob(-18, 46, 11, 2.4, 2.6, 0x4a5870, 'wall'),
+  ob(18, 46, 11, 2.4, 2.6, 0x4a5870, 'wall'),
+];
+
+const GRID_CYLINDERS: CylinderDef[] = [
+  cy(-46, 34, 5, 10, 0x4a5870),
+  cy(46, 34, 5, 10, 0x4a5870),
+  cy(-48, -40, 5.5, 11, 0x3e4b63),
+  cy(48, -40, 5.5, 11, 0x3e4b63),
+  cy(-22, -14, 2.4, 4, 0x4a5870),
+  cy(22, -14, 2.4, 4, 0x4a5870),
+  cy(-14, -30, 2.0, 3.6, 0x4a5870),
+  cy(14, -30, 2.0, 3.6, 0x4a5870),
+  cy(-56, -56, 2.2, 14, 0x343f55),
+  cy(56, -56, 2.2, 14, 0x343f55),
+  cy(-56, 2, 2.0, 12, 0x343f55),
+  cy(56, 2, 2.0, 12, 0x343f55),
+  cy(-30, 30, 0.9, 9, 0x3a465c),
+  cy(30, 30, 0.9, 9, 0x3a465c),
+  cy(-32, 20, 0.5, 4.8, 0x8a929a),
+  cy(32, 20, 0.5, 4.8, 0x8a929a),
+  cy(0, -19.5, 0.5, 5.4, 0x8a929a),
+];
+
+const GRID_OVERHEADS: OverheadDef[] = [
+  oh(0, -38.5, 23, 3.5, 6.0, 0.7, 0x46546d, 'slab', true),
+  oh(-32, 24, 1.2, 20, 4.8, 1.0, 0x8a929a, 'pipe'),
+  oh(32, 24, 1.2, 20, 4.8, 1.0, 0x8a929a, 'pipe'),
+  oh(0, -30, 1.4, 26, 5.4, 1.1, 0x8a929a, 'pipe'),
+];
+
+// --- Zenith Spire (140x140m): two gated curtain walls, citadel halls, central keep, bridges ---
+const SPIRE_OBSTACLES: ArenaBoxDef[] = [
+  ob(-22, 40, 18, 2.6, 4.0, 0x47536b, 'wall'),
+  ob(22, 40, 18, 2.6, 4.0, 0x47536b, 'wall'),
+  ob(-16, 14, 12, 2.4, 4.2, 0x47536b, 'wall'),
+  ob(16, 14, 12, 2.4, 4.2, 0x47536b, 'wall'),
+  ob(-34, -10, 14, 24, 7, 0x4d5870, 'building'),
+  ob(34, -10, 14, 24, 7, 0x4d5870, 'building'),
+  ob(0, -48, 26, 10, 8, 0x46546d, 'building'),
+  ob(-40, 52, 4, 4, 2.4, 0x5f6f86),
+  ob(40, 52, 4, 4, 2.4, 0x5f6f86),
+  ob(-54, 20, 8, 8, 4, 0x55617d, 'building'),
+  ob(54, 20, 8, 8, 4, 0x55617d, 'building'),
+];
+
+const SPIRE_CYLINDERS: CylinderDef[] = [
+  cy(0, -24, 8, 12, 0x4d5870),
+  cy(-11.5, 14, 2.6, 9, 0x3f4a5f),
+  cy(11.5, 14, 2.6, 9, 0x3f4a5f),
+  cy(-14, 40, 2.4, 8, 0x3f4a5f),
+  cy(14, 40, 2.4, 8, 0x3f4a5f),
+  cy(-56, -56, 5, 12, 0x3f4a5f),
+  cy(56, -56, 5, 12, 0x3f4a5f),
+  cy(-56, 56, 4.2, 9, 0x3f4a5f),
+  cy(56, 56, 4.2, 9, 0x3f4a5f),
+  cy(-18, -30, 3, 8, 0x55617d),
+  cy(18, -30, 3, 8, 0x55617d),
+  cy(-58, 0, 2.2, 13, 0x343f55),
+  cy(58, 0, 2.2, 13, 0x343f55),
+  cy(-14, -8, 2, 6, 0x55617d),
+  cy(14, -8, 2, 6, 0x55617d),
+];
+
+const SPIRE_OVERHEADS: OverheadDef[] = [
+  oh(0, 14, 17.8, 4.0, 4.4, 1.0, 0x47536b, 'slab', true),
+  oh(0, 40, 23.2, 4.2, 4.2, 0.9, 0x47536b, 'slab', true),
+  oh(0, -6, 2.4, 32, 7.6, 1.2, 0x4a5870, 'slab', true),
+  oh(-17.5, -14, 19, 1.6, 8.0, 1.0, 0x4a5870, 'pipe'),
+  oh(17.5, -14, 19, 1.6, 8.0, 1.0, 0x4a5870, 'pipe'),
+];
+
 export const DEFAULT_MAP: MapId = 'yard';
 
 export const MAPS: MapDef[] = [
@@ -341,6 +468,42 @@ export const MAPS: MapDef[] = [
     obstacles: HARBOR_OBSTACLES,
     cylinders: HARBOR_CYLINDERS,
     overheads: HARBOR_OVERHEADS,
+  },
+  {
+    id: 'glacier',
+    name: 'GLACIER BASE',
+    kind: 'GLACIER',
+    half: 62,
+    wallHeight: 8,
+    theme: 'day',
+    spawn: { x: 0, z: 54, yaw: 0 },
+    obstacles: GLACIER_OBSTACLES,
+    cylinders: GLACIER_CYLINDERS,
+    overheads: GLACIER_OVERHEADS,
+  },
+  {
+    id: 'grid',
+    name: 'THE GRID',
+    kind: 'SUBSTATION',
+    half: 66,
+    wallHeight: 8,
+    theme: 'night',
+    spawn: { x: 0, z: 58, yaw: 0 },
+    obstacles: GRID_OBSTACLES,
+    cylinders: GRID_CYLINDERS,
+    overheads: GRID_OVERHEADS,
+  },
+  {
+    id: 'spire',
+    name: 'ZENITH SPIRE',
+    kind: 'CITADEL',
+    half: 70,
+    wallHeight: 9,
+    theme: 'dusk',
+    spawn: { x: 0, z: 60, yaw: 0 },
+    obstacles: SPIRE_OBSTACLES,
+    cylinders: SPIRE_CYLINDERS,
+    overheads: SPIRE_OVERHEADS,
   },
 ];
 

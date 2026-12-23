@@ -941,6 +941,29 @@ body {
   flex-direction: column;
   gap: 0.16em;
   margin-top: 0.12em;
+  /* Nine operations: keep the panel height fixed and scroll the list (active row is scrolled into view). */
+  max-height: 8.15em;
+  overflow-y: auto;
+  padding-right: 0.25em;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 179, 71, 0.6) rgba(10, 18, 28, 0.55);
+}
+
+#mission-list::-webkit-scrollbar {
+  width: 0.3em;
+}
+
+#mission-list::-webkit-scrollbar-track {
+  background: rgba(10, 18, 28, 0.55);
+}
+
+#mission-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 179, 71, 0.6);
+}
+
+#mission-list .mission-row {
+  flex: 0 0 auto;
 }
 
 .mission-row {

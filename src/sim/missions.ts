@@ -9,7 +9,16 @@ import { isShopItemId } from './shop.ts';
 import type { ShopItemId } from './shop.ts';
 
 export type ObjectiveKind = 'eliminate' | 'assassinate' | 'survive' | 'demolition';
-export type MissionId = 'op01' | 'op02' | 'op03' | 'op04' | 'op05' | 'op06';
+export type MissionId =
+  | 'op01'
+  | 'op02'
+  | 'op03'
+  | 'op04'
+  | 'op05'
+  | 'op06'
+  | 'op07'
+  | 'op08'
+  | 'op09';
 export type Rank = 'S' | 'A' | 'B' | 'C';
 
 export interface SpawnPoint {
@@ -340,6 +349,148 @@ export const MISSIONS: MissionDef[] = [
     parAp: 0.5,
     theme: 'night',
     unlockAfter: 'op05',
+  },
+  {
+    id: 'op07',
+    code: 'OP-07',
+    name: 'FROZEN FRONT',
+    objective: 'eliminate',
+    map: 'glacier',
+    brief: 'DESTROY ALL HOSTILES',
+    intel: 'A WASP screen and a heavy column hold Glacier Base across the ice field. Rock spires give cover from both sides — use them.',
+    waves: [
+      {
+        at: 0,
+        spawns: [
+          sp('drone', -14, -20, wp([-14, -20], [-30, -22], [-14, -20])),
+          sp('drone', 14, -20, wp([14, -20], [30, -22], [14, -20])),
+          sp('shooter', -8, -2, wp([-8, -2], [-14, -4], [-8, -2])),
+          sp('shooter', 10, -4, wp([10, -4], [16, -8], [10, -4])),
+          sp('rusher', 40, 20, wp([40, 20], [44, 26], [40, 20])),
+          sp('rusher', -40, 22, wp([-40, 22], [-44, 26], [-40, 22])),
+        ],
+      },
+      {
+        at: 30,
+        spawns: [
+          sp('heavy', -30, 4, wp([-30, 4], [-18, 2], [-30, 4])),
+          sp('heavy', 28, 2, wp([28, 2], [18, 4], [28, 2])),
+          sp('sniper', 0, -22, wp([0, -22], [0, -30], [0, -22])),
+          sp('shooter', -48, 10, wp([-48, 10], [-50, 20], [-48, 10])),
+          sp('shooter', 48, 12, wp([48, 12], [50, 22], [48, 12])),
+        ],
+      },
+      {
+        at: 60,
+        spawns: [
+          sp('rusher', -14, 34, wp([-14, 34], [-8, 40], [-14, 34])),
+          sp('rusher', 14, 36, wp([14, 36], [8, 42], [14, 36])),
+          sp('drone', 0, -34, wp([0, -34], [7, -34], [0, -34])),
+          sp('shooter', -4, 38, wp([-4, 38], [4, 34], [-4, 38])),
+        ],
+      },
+    ],
+    engageDelay: 1.6,
+    reward: 28000,
+    parTime: 160,
+    parAp: 0.5,
+    theme: 'day',
+    unlockAfter: 'op06',
+  },
+  {
+    id: 'op08',
+    code: 'OP-08',
+    name: 'GRID BREAKER',
+    objective: 'demolition',
+    map: 'grid',
+    brief: 'DESTROY 5 GENERATORS BEFORE TIME EXPIRES',
+    intel: 'Five substation reactors feed the whole sector from The Grid. Four batteries and a relief column guard them — cut the power before the clock runs out.',
+    waves: [
+      {
+        at: 0,
+        spawns: [
+          sp('generator', -44, 14, undefined, { role: 'generator' }),
+          sp('generator', 44, 14, undefined, { role: 'generator' }),
+          sp('generator', -30, -30, undefined, { role: 'generator' }),
+          sp('generator', 30, -30, undefined, { role: 'generator' }),
+          sp('generator', 0, -32, undefined, { role: 'generator' }),
+          sp('turret', -38, 14),
+          sp('turret', 38, 14),
+          sp('turret', -24, -30),
+          sp('turret', 24, -30),
+          sp('shooter', -16, 24, wp([-16, 24], [-10, 32], [-16, 24])),
+          sp('shooter', 16, 24, wp([16, 24], [10, 32], [16, 24])),
+          sp('rusher', -40, 28, wp([-40, 28], [-36, 40], [-40, 28])),
+          sp('rusher', 40, 28, wp([40, 28], [36, 40], [40, 28])),
+        ],
+      },
+      {
+        at: 40,
+        spawns: [
+          sp('shooter', -52, 50, wp([-52, 50], [-40, 52], [-52, 50])),
+          sp('shooter', 52, 50, wp([52, 50], [40, 52], [52, 50])),
+          sp('heavy', 0, -54, wp([0, -54], [14, -52], [0, -54])),
+          sp('drone', -20, -52, wp([-20, -52], [-32, -48], [-20, -52])),
+          sp('drone', 20, -52, wp([20, -52], [32, -48], [20, -52])),
+        ],
+      },
+    ],
+    timeLimit: 130,
+    engageDelay: 1.5,
+    reward: 32000,
+    parTime: 115,
+    parAp: 0.5,
+    theme: 'night',
+    unlockAfter: 'op07',
+  },
+  {
+    id: 'op09',
+    code: 'OP-09',
+    name: 'IRON ZENITH',
+    objective: 'assassinate',
+    map: 'spire',
+    brief: 'DESTROY THE ENEMY WARLORD',
+    intel: 'The Warlord — an over-armoured siege ace — rules from Zenith Spire behind two curtain walls. Break through the gates and put it down; the escort does not matter.',
+    waves: [
+      {
+        at: 0,
+        spawns: [
+          sp('boss', 0, -2, wp([0, -2], [-20, 2], [0, -2]), { role: 'target', ap: 4200, name: 'WARLORD' }),
+          sp('sniper', -38, -34, wp([-38, -34], [-24, -36], [-38, -34])),
+          sp('sniper', 38, -34, wp([38, -34], [24, -36], [38, -34])),
+          sp('heavy', -30, 26, wp([-30, 26], [-34, 34], [-30, 26])),
+          sp('heavy', 30, 26, wp([30, 26], [34, 34], [30, 26])),
+          sp('rusher', -10, 30, wp([-10, 30], [-6, 24], [-10, 30])),
+          sp('drone', 24, 8, wp([24, 8], [24, -2], [24, 8])),
+          sp('drone', -24, 8, wp([-24, 8], [-24, -2], [-24, 8])),
+        ],
+      },
+      {
+        at: 45,
+        spawns: [
+          sp('shooter', -44, 30, wp([-44, 30], [-40, 34], [-44, 30])),
+          sp('shooter', 44, 30, wp([44, 30], [40, 34], [44, 30])),
+          sp('rusher', -26, 50, wp([-26, 50], [-18, 44], [-26, 50])),
+          sp('rusher', 26, 50, wp([26, 50], [18, 44], [26, 50])),
+          sp('drone', 0, 30, wp([0, 30], [0, 22], [0, 30])),
+        ],
+      },
+      {
+        at: 80,
+        spawns: [
+          sp('heavy', -50, -20, wp([-50, -20], [-46, -30], [-50, -20])),
+          sp('heavy', 50, -20, wp([50, -20], [46, -30], [50, -20])),
+          sp('sniper', 0, -40, wp([0, -40], [8, -40], [0, -40])),
+          sp('rusher', -10, 46, wp([-10, 46], [-4, 44], [-10, 46])),
+        ],
+      },
+    ],
+    engageDelay: 1.8,
+    reward: 50000,
+    parTime: 170,
+    parAp: 0.45,
+    theme: 'dusk',
+    unlockAfter: 'op08',
   },
 ];
 

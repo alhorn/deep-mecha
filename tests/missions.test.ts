@@ -54,18 +54,22 @@ function runMission(def: MissionDef, seconds: number, dt = 1 / 60): {
 // Catalogue
 // ---------------------------------------------------------------------------
 
-test('mission catalogue: six ordered missions with unique ids and a clean unlock chain', () => {
-  assert.equal(MISSIONS.length, 6);
-  assert.equal(new Set(MISSIONS.map((m) => m.id)).size, 6);
-  assert.equal(new Set(MISSIONS.map((m) => m.code)).size, 6);
+test('mission catalogue: nine ordered missions with unique ids and a clean unlock chain', () => {
+  assert.equal(MISSIONS.length, 9);
+  assert.equal(new Set(MISSIONS.map((m) => m.id)).size, 9);
+  assert.equal(new Set(MISSIONS.map((m) => m.code)).size, 9);
   assert.equal(new Set(MISSIONS.map((m) => m.objective)).size, 4);
   assert.equal(MISSIONS[0].unlockAfter, null);
   for (let i = 1; i < MISSIONS.length; i++) assert.equal(MISSIONS[i].unlockAfter, MISSIONS[i - 1].id);
   assert.equal(nextMissionId('op01'), 'op02');
   assert.equal(nextMissionId('op05'), 'op06');
-  assert.equal(nextMissionId('op06'), null);
+  assert.equal(nextMissionId('op06'), 'op07');
+  assert.equal(nextMissionId('op08'), 'op09');
+  assert.equal(nextMissionId('op09'), null);
   const overlap = (x: number, z: number, r: number, o: { x: number; z: number; w: number; d: number }): boolean =>
     x > o.x - o.w / 2 - r && x < o.x + o.w / 2 + r && z > o.z - o.d / 2 - r && z < o.z + o.d / 2 + r;
+  const hitsRound = (x: number, z: number, r: number, c: { x: number; z: number; r: number }): boolean =>
+    Math.hypot(x - c.x, z - c.z) < c.r + r;
   for (const m of MISSIONS) {
     assert.ok(m.waves.length > 0, `${m.id} has waves`);
     assert.equal(m.waves[0].at, 0, `${m.id} first wave at 0`);
@@ -85,6 +89,9 @@ test('mission catalogue: six ordered missions with unique ids and a clean unlock
         for (const o of map.obstacles) {
           assert.ok(!overlap(s.x, s.z, r, o), `${m.id}: ${s.kind} spawn at ${s.x},${s.z} overlaps an obstacle`);
         }
+        for (const c of map.cylinders) {
+          assert.ok(!hitsRound(s.x, s.z, r, c), `${m.id}: ${s.kind} spawn at ${s.x},${s.z} overlaps a round structure`);
+        }
         // Every waypoint must also be reachable space (not inside rock/steel or outside the walls).
         for (const p of s.waypoints ?? []) {
           assert.ok(
@@ -94,25 +101,33 @@ test('mission catalogue: six ordered missions with unique ids and a clean unlock
           for (const o of map.obstacles) {
             assert.ok(!overlap(p.x, p.z, r, o), `${m.id}: ${s.kind} waypoint at ${p.x},${p.z} overlaps an obstacle`);
           }
+          for (const c of map.cylinders) {
+            assert.ok(!hitsRound(p.x, p.z, r, c), `${m.id}: ${s.kind} waypoint at ${p.x},${p.z} overlaps a round structure`);
+          }
         }
       }
     }
   }
 });
 
-test('maps: six distinct arenas, one per mission, larger than the old 64m yard', () => {
-  assert.equal(MAPS.length, 6);
-  assert.equal(new Set(MAPS.map((m) => m.id)).size, 6);
-  assert.equal(new Set(MAPS.map((m) => m.name)).size, 6);
+test('maps: nine distinct arenas, one per mission, larger than the old 64m yard', () => {
+  assert.equal(MAPS.length, 9);
+  assert.equal(new Set(MAPS.map((m) => m.id)).size, 9);
+  assert.equal(new Set(MAPS.map((m) => m.name)).size, 9);
   assert.deepEqual(
     MISSIONS.map((m) => m.map),
-    ['training', 'yard', 'fortress', 'reactor', 'canyon', 'harbor'],
+    ['training', 'yard', 'fortress', 'reactor', 'canyon', 'harbor', 'glacier', 'grid', 'spire'],
   );
-  assert.equal(new Set(MISSIONS.map((m) => m.map)).size, 6, 'every mission has its own map');
+  assert.equal(new Set(MISSIONS.map((m) => m.map)).size, 9, 'every mission has its own map');
   assert.equal(getMap('yard').half, ARENA_HALF, 'legacy yard keeps its size');
   const big = MAPS.filter((m) => m.half > 32);
   assert.ok(big.length >= 4, 'most maps are bigger than the original 64m yard');
-  assert.ok(Math.max(...MAPS.map((m) => m.half)) >= 54, 'largest map is at least 108m across');
+  assert.ok(Math.max(...MAPS.map((m) => m.half)) >= 70, 'largest map is at least 140m across');
+  // The late-campaign arenas escalate in size: every new map is larger than Broken Sky Port.
+  for (const id of ['glacier', 'grid', 'spire'] as const) {
+    assert.ok(getMap(id).half > getMap('harbor').half, `${id} is bigger than harbor`);
+  }
+  assert.ok(getMap('glacier').half < getMap('grid').half && getMap('grid').half < getMap('spire').half, 'escalating sizes');
 
   for (const m of MAPS) {
     assert.ok(m.obstacles.length + m.cylinders.length >= 8, `${m.id} has cover`);
@@ -660,4 +675,68 @@ test('later waves never materialise on top of the player (OP-01 wave 2 and OP-06
     assert.ok(d >= SPAWN_CLEARANCE - 1e-6, `${e.kind} spawned ${d.toFixed(1)}m from the camping player`);
     assert.ok(Math.abs(e.x) < map6.half - r && Math.abs(e.z) < map6.half - r);
   }
+});
+
+
+// ---------------------------------------------------------------------------
+// Late campaign: OP-07..OP-09 on the large arenas
+// ---------------------------------------------------------------------------
+
+test('late campaign: OP-07..OP-09 run on the three largest maps with distinct objectives', () => {
+  const op07 = getMission('op07');
+  const op08 = getMission('op08');
+  const op09 = getMission('op09');
+  assert.deepEqual([op07.objective, op08.objective, op09.objective], ['eliminate', 'demolition', 'assassinate']);
+  assert.deepEqual([op07.map, op08.map, op09.map], ['glacier', 'grid', 'spire']);
+  assert.deepEqual([getMap('glacier').half, getMap('grid').half, getMap('spire').half], [62, 66, 70]);
+  for (const def of [op07, op08, op09]) {
+    assert.equal(def.theme, getMap(def.map).theme);
+    assert.ok(def.parTime >= 110 && def.reward >= 28000);
+    assert.ok(def.waves[0].at === 0 && def.waves.length >= 2);
+    // Wave 0 never drops a mobile hostile on top of the player insertion point.
+    for (const s of def.waves[0].spawns) {
+      if (s.kind === 'turret' || s.kind === 'generator') continue;
+      const d = Math.hypot(s.x - getMap(def.map).spawn.x, s.z - getMap(def.map).spawn.z);
+      assert.ok(d >= 14, `${def.id}: wave 0 ${s.kind} at ${s.x},${s.z} is ${d.toFixed(1)}m from the player spawn`);
+    }
+  }
+
+  // OP-07: three waves, 15 hostiles including a WASP screen and two heavies.
+  assert.equal(op07.waves.reduce((n, w) => n + w.spawns.length, 0), 15);
+  const r7 = runMission(op07, 61);
+  assert.equal(r7.enemies.length, 15);
+  assert.equal(r7.state.done, false);
+  for (const e of r7.enemies) e.alive = false;
+  assert.deepEqual(stepMission(r7.state, r7.enemies, 0.016), [{ type: 'victory' }]);
+
+  // OP-08: five reactors, four turrets, timed; generators alone decide the outcome.
+  const r8 = runMission(op08, 1);
+  assert.equal(r8.state.generatorIds.length, 5);
+  assert.equal(r8.enemies.filter((e) => e.kind === 'generator').length, 5);
+  assert.equal(r8.enemies.filter((e) => e.kind === 'turret').length, 4);
+  assert.equal(missionHostileInfo(r8.state, r8.enemies).text, 'GENERATORS 5/5');
+  assert.equal(op08.timeLimit, 130);
+  for (const e of r8.enemies) if (e.kind === 'generator') e.alive = false;
+  assert.deepEqual(stepMission(r8.state, r8.enemies, 0.016), [{ type: 'victory' }]);
+
+  // OP-09: the Warlord is a boosted boss (4200 AP) and the only assassination target.
+  const r9 = runMission(op09, 1);
+  const boss = r9.enemies.find((e) => e.kind === 'boss');
+  assert.ok(boss, 'op09 spawns a boss');
+  assert.equal(boss.name, 'WARLORD');
+  assert.equal(boss.maxAp, 4200);
+  assert.equal(r9.state.targetIds.length, 1);
+  assert.equal(r9.enemies.length, 8);
+  assert.equal(missionHostileInfo(r9.state, r9.enemies).text.startsWith('TARGET AP 4200'), true);
+  boss.alive = false;
+  boss.ap = 0;
+  assert.deepEqual(stepMission(r9.state, r9.enemies, 0.016), [{ type: 'victory' }]);
+
+  // The progression keeps paying for the new operations and unlocks the next one in order.
+  let p = defaultProgress();
+  for (const def of MISSIONS) {
+    p = recordVictory(p, def, { rank: 'B', time: 60 }).progress;
+  }
+  assert.deepEqual(p.completed, MISSIONS.map((m) => m.id));
+  assert.ok(p.credits >= 2500 + 6000 + 9000 + 10000 + 15000 + 25000 + 28000 + 32000 + 50000);
 });

@@ -306,6 +306,9 @@ class Game {
       }
       this.mapId = id;
       this.arenaHalf = map.half;
+      // Large maps need a farther far-plane so distant walls are not clipped before the fog hides them.
+      this.camera.far = Math.max(220, map.half * 3.8);
+      this.camera.updateProjectionMatrix();
       this.minimap.setMap(map);
     }
     applyWorldTheme(this.scene, this.world, theme);
