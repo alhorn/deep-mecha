@@ -21,7 +21,9 @@ export type MapId =
   | 'glacier'
   | 'grid'
   | 'spire'
-  | 'crucible';
+  | 'crucible'
+  /** Procedurally generated arena used by the endless sortie mode. */
+  | 'sortie';
 
 /** How the world renderer should dress a solid block. */
 export type ObstacleStyle = 'block' | 'wall' | 'building' | 'container';
@@ -84,6 +86,8 @@ export interface MapDef {
   half: number;
   wallHeight: number;
   theme: ArenaThemeId;
+  /** Ambient weather; falls back to MAP_WEATHER[id] when omitted. */
+  weather?: WeatherId;
   /** Player insertion point and starting yaw (0 faces -Z). */
   spawn: { x: number; z: number; yaw: number };
   obstacles: ArenaBoxDef[];
@@ -550,7 +554,13 @@ export const MAP_WEATHER: Record<MapId, WeatherId> = {
   grid: 'rain',
   spire: 'embers',
   crucible: 'embers',
+  sortie: 'clear',
 };
+
+/** Ambient weather for any map definition (built-in or procedurally generated). */
+export function mapWeather(map: MapDef): WeatherId {
+  return map.weather ?? MAP_WEATHER[map.id] ?? 'clear';
+}
 
 /** A destructible prop: an obstacle box with hit points that can be blasted into rubble. */
 export interface DestructibleDef extends ArenaBoxDef {
@@ -590,11 +600,17 @@ export const MAP_DESTRUCTIBLES: Partial<Record<MapId, DestructibleDef[]>> = {
   ],
 };
 
-export function getDestructibles(mapId: MapId = DEFAULT_MAP): DestructibleDef[] {
-  return MAP_DESTRUCTIBLES[mapId] ?? [];
+export function getDestructibles(map: MapId | MapDef = DEFAULT_MAP): DestructibleDef[] {
+  const id = typeof map === 'string' ? map : map.id;
+  return MAP_DESTRUCTIBLES[id] ?? [];
 }
 
 const MAP_INDEX = new Map<MapId, MapDef>(MAPS.map((m) => [m.id, m]));
+
+/** Built-in maps are looked up by id; generated maps (endless sorties) are passed as definitions. */
+function resolveMap(map: MapId | MapDef = DEFAULT_MAP): MapDef {
+  return typeof map === 'string' ? getMap(map) : map;
+}
 
 export function isMapId(v: unknown): v is MapId {
   return typeof v === 'string' && MAP_INDEX.has(v as MapId);
@@ -609,8 +625,8 @@ export function getMap(id: MapId = DEFAULT_MAP): MapDef {
 /** Classic Kestrel Yard obstacles (kept as a stable export for older tests/tools). */
 export const ARENA_OBSTACLES: ArenaBoxDef[] = YARD_OBSTACLES;
 
-export function getColliders(mapId: MapId = DEFAULT_MAP): Box[] {
-  const def = getMap(mapId);
+export function getColliders(mapRef: MapId | MapDef = DEFAULT_MAP): Box[] {
+  const def = resolveMap(mapRef);
   const h = def.half;
   const t = WALL_THICKNESS;
   const boxes: Box[] = [
@@ -625,7 +641,7 @@ export function getColliders(mapId: MapId = DEFAULT_MAP): Box[] {
   for (const c of def.cylinders) {
     boxes.push({ minX: c.x - c.r, maxX: c.x + c.r, minZ: c.z - c.r, maxZ: c.z + c.r, round: true });
   }
-  for (const o of getDestructibles(mapId)) {
+  for (const o of getDestructibles(def)) {
     boxes.push({ minX: o.x - o.w / 2, maxX: o.x + o.w / 2, minZ: o.z - o.d / 2, maxZ: o.z + o.d / 2 });
   }
   return boxes;
@@ -641,8 +657,8 @@ export interface SolidBox {
 }
 
 /** 3D solids for line-of-sight and bullet/missile raycasts (walls + obstacles + round structures). */
-export function getSolidBoxes(mapId: MapId = DEFAULT_MAP): SolidBox[] {
-  const def = getMap(mapId);
+export function getSolidBoxes(mapRef: MapId | MapDef = DEFAULT_MAP): SolidBox[] {
+  const def = resolveMap(mapRef);
   const h = def.half;
   const t = WALL_THICKNESS;
   const H = def.wallHeight;
@@ -667,7 +683,7 @@ export function getSolidBoxes(mapId: MapId = DEFAULT_MAP): SolidBox[] {
     const s = c.r * 0.86;
     boxes.push({ minX: c.x - s, maxX: c.x + s, minY: 0, maxY: c.h, minZ: c.z - s, maxZ: c.z + s });
   }
-  for (const o of getDestructibles(mapId)) {
+  for (const o of getDestructibles(def)) {
     boxes.push({
       minX: o.x - o.w / 2,
       maxX: o.x + o.w / 2,

@@ -91,3 +91,9 @@ npm run preview      # локальный просмотр прод-сборки
 npm run build:pages  # проверка типов + сборка в docs/
 git add -A && git commit -m "..." && git push
 ```
+
+
+## Passive modules & Endless survival
+
+- **Passive modules (chips)**: nine modules are sold in the supply shop (`M-01 ARMOR PLATING` ? `M-09 SALVAGE RIG`). Buy one to unlock it, then equip up to three in the `PASSIVE MODULES` block of the hangar (right panel, ? ? cycles through owned modules and `EMPTY`; no duplicates). They tune frame stats (AP +15%, energy, boost, dodge, servos), weapon loadout (magazines +30%, reload ?15%, blade damage +20% / cooldown ?20%), nano repair (8 AP/s after 5 s out of combat) and salvage (+25% credits).
+- **Endless survival (`? ENDLESS SURVIVAL`)**: always-available row at the bottom of the mission list. Every run generates a fresh procedural arena (80?124 m, random theme/weather, buildings, container stacks, walls, towers/rocks, canopies/pipes) and an endless stream of waves that grow in size (3 ? 10 enemies) and armour (+7% AP per wave). `ACE` arrives every 5th wave, `COLOSSUS` every 10th. Clearing a wave banks 300 + 90 ? wave credits, restores 10% AP and refills energy. When the mech falls, banked credits are paid out and the best cleared wave is saved in the hangar.

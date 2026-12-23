@@ -9,10 +9,13 @@ import {
 } from '../sim/build.ts';
 import type { Build } from '../sim/build.ts';
 import { getMap } from '../sim/arena.ts';
-import { MISSIONS, creditText, isMissionUnlocked } from '../sim/missions.ts';
+import { MISSIONS, creditText, formatTime, isMissionUnlocked } from '../sim/missions.ts';
 import type { MissionId, Progress } from '../sim/missions.ts';
 import { SHOP_ITEMS, cycleOwnedBuild, isItemOwned } from '../sim/shop.ts';
 import type { ShopItemId } from '../sim/shop.ts';
+import { MODULE_DEFS, MODULE_SLOTS } from '../sim/modules.ts';
+import { ENDLESS_ID } from '../sim/endless.ts';
+import type { SortieId } from '../sim/endless.ts';
 
 function el(id: string): HTMLElement {
   const e = document.getElementById(id);
@@ -27,20 +30,23 @@ function setText(id: string, text: string): void {
 export interface HangarCallbacks {
   onChange: (build: Build) => void;
   onDeploy: () => void;
-  onSelectMission: (id: MissionId) => void;
+  onSelectMission: (id: SortieId) => void;
   /** Purchase a supply-shop item with credits. */
   onBuy: (id: ShopItemId) => void;
+  /** Cycle one passive-module slot through owned modules (and EMPTY). */
+  onCycleModule: (slot: number, dir: 1 | -1) => void;
 }
 
 /** Hangar overlay: mission select + part selectors on the left, spec sheet on the right, deploy at the bottom. */
 export class HangarUI {
   private build: Build;
   private progress: Progress;
-  private selectedMission: MissionId;
+  private selectedMission: SortieId;
   private readonly root = el('hangar');
   private readonly cb: HangarCallbacks;
   private readonly missionRows = new Map<MissionId, HTMLButtonElement>();
   private readonly shopRows = new Map<ShopItemId, HTMLButtonElement>();
+  private readonly endlessRow: HTMLButtonElement;
 
   constructor(initial: Build, progress: Progress, cb: HangarCallbacks) {
     this.build = initial;
@@ -57,6 +63,10 @@ export class HangarUI {
     wire('blade', 'h-blade-prev', 'h-blade-next');
     wire('shoulder', 'h-shoulder-prev', 'h-shoulder-next');
     wire('paint', 'h-paint-prev', 'h-paint-next');
+    for (let i = 0; i < MODULE_SLOTS; i++) {
+      el(`h-mod${i}-prev`).addEventListener('click', () => this.cb.onCycleModule(i, -1));
+      el(`h-mod${i}-next`).addEventListener('click', () => this.cb.onCycleModule(i, 1));
+    }
     el('deploy-btn').addEventListener('click', () => this.cb.onDeploy());
 
     // Supply shop rows: click to buy (disabled when owned or unaffordable).
@@ -96,6 +106,20 @@ export class HangarUI {
       list.appendChild(row);
       this.missionRows.set(def.id, row);
     }
+    // Endless survival sortie row (always unlocked, random arenas).
+    const endless = document.createElement('button');
+    endless.type = 'button';
+    endless.className = 'mission-row endless-row';
+    endless.dataset.mission = ENDLESS_ID;
+    endless.title = 'Endless survival on procedurally generated arenas. Boss every 5th wave, COLOSSUS every 10th.';
+    for (const cls of ['mrow-code', 'mrow-name', 'mrow-rank']) {
+      const span = document.createElement('span');
+      span.className = cls;
+      endless.appendChild(span);
+    }
+    endless.addEventListener('click', () => this.cb.onSelectMission(ENDLESS_ID));
+    list.appendChild(endless);
+    this.endlessRow = endless;
     this.render();
   }
 
@@ -106,14 +130,15 @@ export class HangarUI {
     this.cb.onChange(this.build);
   }
 
-  show(build: Build, progress: Progress, missionId: MissionId): void {
+  show(build: Build, progress: Progress, missionId: SortieId): void {
     this.build = build;
     this.progress = progress;
     this.selectedMission = missionId;
     this.render();
     this.root.classList.remove('hidden');
-    // With nine operations the list scrolls: keep the selected row visible.
-    this.missionRows.get(this.selectedMission)?.scrollIntoView?.({ block: 'nearest' });
+    // The operations list scrolls: keep the selected row visible.
+    const selectedRow = missionId === ENDLESS_ID ? this.endlessRow : this.missionRows.get(missionId);
+    selectedRow?.scrollIntoView?.({ block: 'nearest' });
   }
 
   hide(): void {
@@ -140,11 +165,40 @@ export class HangarUI {
       rank.dataset.rank = unlocked && best ? best.rank : '';
     }
 
+    // Endless row: never locked, shows the best cleared wave.
+    const eCode = this.endlessRow.children[0] as HTMLElement;
+    const eName = this.endlessRow.children[1] as HTMLElement;
+    const eRank = this.endlessRow.children[2] as HTMLElement;
+    eCode.textContent = '∞';
+    eName.textContent = 'ENDLESS SURVIVAL';
+    eRank.textContent = p.endlessBest ? `W${p.endlessBest.wave}` : '—';
+    eRank.dataset.rank = '';
+    this.endlessRow.classList.toggle('active', this.selectedMission === ENDLESS_ID);
+
     setText('credits-val', creditText(p.credits));
-    const def = MISSIONS.find((m) => m.id === this.selectedMission) ?? MISSIONS[0];
-    const best = p.best[def.id];
     const info = el('mission-info');
     info.replaceChildren();
+    if (this.selectedMission === ENDLESS_ID) {
+      const eLine = document.createElement('span');
+      const eTitle = document.createElement('b');
+      eTitle.textContent = 'ENDLESS // POLYGON SURVIVAL';
+      eLine.appendChild(eTitle);
+      eLine.appendChild(document.createTextNode(' — SURVIVE WAVES ON RANDOM ARENAS · '));
+      const eReward = document.createElement('span');
+      eReward.className = 'mi-reward';
+      eReward.textContent = 'WAVE PAYOUT 390+ CR';
+      eLine.appendChild(eReward);
+      const eb = p.endlessBest;
+      if (eb) eLine.appendChild(document.createTextNode(` · BEST WAVE ${eb.wave} (${formatTime(eb.time)})`));
+      const eIntel = document.createElement('span');
+      eIntel.className = 'mi-intel';
+      eIntel.textContent = 'New arena every run. Waves grow in size and armour; ACE every 5th wave, COLOSSUS every 10th. Credits bank for each wave cleared.';
+      info.appendChild(eLine);
+      info.appendChild(eIntel);
+      return;
+    }
+    const def = MISSIONS.find((m) => m.id === this.selectedMission) ?? MISSIONS[0];
+    const best = p.best[def.id];
     const line = document.createElement('span');
     const code = document.createElement('b');
     code.textContent = `${def.code} // ${def.name}`;
@@ -187,6 +241,18 @@ export class HangarUI {
     setText('h-paint-code', pt.code);
     setText('h-paint-name', pt.name);
     setText('h-paint-desc', pt.desc);
+
+    // Passive module slots.
+    for (let i = 0; i < MODULE_SLOTS; i++) {
+      const mod = this.progress.modules[i] ?? null;
+      const mdef = mod ? MODULE_DEFS[mod] : null;
+      setText(`h-mod${i}-code`, mdef ? mdef.code : '—');
+      const nameEl = el(`h-mod${i}-name`);
+      nameEl.textContent = mdef ? mdef.name : 'EMPTY';
+      nameEl.classList.toggle('empty', !mdef);
+      const row = nameEl.parentElement;
+      if (row) row.title = mdef ? mdef.desc : 'Empty passive slot — buy modules in the supply shop below.';
+    }
 
     const st = getFrameStats(b.frame);
     const bar = (id: string, pct: number): void => {

@@ -7,6 +7,8 @@ import { getMap } from './arena.ts';
 import type { ArenaThemeId, MapDef, MapId } from './arena.ts';
 import { isShopItemId } from './shop.ts';
 import type { ShopItemId } from './shop.ts';
+import { emptyModules, sanitizeModules } from './modules.ts';
+import type { ModuleId } from './modules.ts';
 
 export type ObjectiveKind = 'eliminate' | 'assassinate' | 'survive' | 'demolition';
 export type MissionId =
@@ -824,6 +826,13 @@ export interface MissionRecord {
   time: number;
 }
 
+/** Personal best for the endless random-arena survival mode (waves cleared). */
+export interface EndlessBest {
+  wave: number;
+  time: number;
+  credits: number;
+}
+
 export interface Progress {
   credits: number;
   completed: MissionId[];
@@ -831,12 +840,16 @@ export interface Progress {
   selected: MissionId;
   /** Shop items purchased with credits (see SHOP_ITEMS in shop.ts). */
   owned: ShopItemId[];
+  /** Equipped passive modules (three slots, see MODULES in modules.ts). */
+  modules: Array<ModuleId | null>;
+  /** Endless survival best run, or null when never played. */
+  endlessBest: EndlessBest | null;
 }
 
 const PROGRESS_KEY = 'mechcore.progress.v1';
 
 export function defaultProgress(): Progress {
-  return { credits: 0, completed: [], best: {}, selected: FIRST_MISSION, owned: [] };
+  return { credits: 0, completed: [], best: {}, selected: FIRST_MISSION, owned: [], modules: emptyModules(), endlessBest: null };
 }
 
 export function isMissionUnlocked(def: MissionDef, progress: Progress): boolean {
@@ -871,6 +884,21 @@ export function validateProgress(raw: unknown): Progress {
       if (isRank(rr.rank) && typeof rr.time === 'number' && Number.isFinite(rr.time) && rr.time >= 0) {
         p.best[m.id] = { rank: rr.rank, time: rr.time };
       }
+    }
+  }
+  p.modules = sanitizeModules(r.modules, p);
+  if (r.endlessBest && typeof r.endlessBest === 'object') {
+    const eb = r.endlessBest as Record<string, unknown>;
+    if (
+      typeof eb.wave === 'number' &&
+      Number.isFinite(eb.wave) &&
+      eb.wave >= 0 &&
+      typeof eb.time === 'number' &&
+      Number.isFinite(eb.time) &&
+      eb.time >= 0
+    ) {
+      const cr = typeof eb.credits === 'number' && Number.isFinite(eb.credits) && eb.credits > 0 ? Math.floor(eb.credits) : 0;
+      p.endlessBest = { wave: Math.floor(eb.wave), time: eb.time, credits: cr };
     }
   }
   let selected: MissionId = isMissionId(r.selected) ? r.selected : FIRST_MISSION;
@@ -913,8 +941,14 @@ export interface VictoryOutcome {
   firstClear: boolean;
 }
 
-export function recordVictory(progress: Progress, def: MissionDef, result: MissionRecord): VictoryOutcome {
-  const credits = creditsFor(def, result.rank);
+export interface VictoryRecord extends MissionRecord {
+  /** Optional payout multiplier from passive modules (SALVAGE RIG); defaults to 1. */
+  creditMul?: number;
+}
+
+export function recordVictory(progress: Progress, def: MissionDef, result: VictoryRecord): VictoryOutcome {
+  const mul = result.creditMul != null && Number.isFinite(result.creditMul) && result.creditMul > 0 ? result.creditMul : 1;
+  const credits = Math.round((creditsFor(def, result.rank) * mul) / 50) * 50;
   const firstClear = !progress.completed.includes(def.id);
   const prevBest = progress.best[def.id];
   const newBest =
@@ -938,6 +972,8 @@ export function recordVictory(progress: Progress, def: MissionDef, result: Missi
     best: newBest ? { ...progress.best, [def.id]: { rank: result.rank, time: result.time } } : { ...progress.best },
     selected: progress.selected,
     owned: [...progress.owned],
+    modules: [...progress.modules],
+    endlessBest: progress.endlessBest,
   };
   return { progress: updated, credits, unlocked, newBest, firstClear };
 }

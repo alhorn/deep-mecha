@@ -14,6 +14,7 @@ import {
   shopItemExists,
 } from '../src/sim/shop.ts';
 import type { ShopItemId } from '../src/sim/shop.ts';
+import { MODULE_ORDER } from '../src/sim/modules.ts';
 import { defaultProgress, getMission, recordVictory, validateProgress } from '../src/sim/missions.ts';
 import { createCombatState, stepCombat } from '../src/sim/combat.ts';
 import type { CombatContext, EnemyTarget } from '../src/sim/combat.ts';
@@ -51,10 +52,12 @@ function run(state: ReturnType<typeof createCombatState>, enemies: EnemyTarget[]
   for (let i = 0; i < n; i++) stepCombat(state, ctx(c), enemies, DT);
 }
 
-test('shop catalogue: seven unlocks with unique ids, sensible costs and real build targets', () => {
-  assert.equal(SHOP_ITEMS.length, 7);
-  assert.equal(new Set(SHOP_ITEMS.map((i) => i.id)).size, 7);
-  assert.equal(new Set(SHOP_ITEMS.map((i) => `${i.slot}:${i.value}`)).size, 7);
+test('shop catalogue: part/paint unlocks plus passive modules with unique ids, sensible costs and real targets', () => {
+  const moduleCount = MODULE_ORDER.length;
+  assert.equal(SHOP_ITEMS.length, 7 + moduleCount);
+  assert.equal(SHOP_ITEMS.filter((i) => i.slot === 'module').length, moduleCount);
+  assert.equal(new Set(SHOP_ITEMS.map((i) => i.id)).size, SHOP_ITEMS.length);
+  assert.equal(new Set(SHOP_ITEMS.map((i) => `${i.slot}:${i.value}`)).size, SHOP_ITEMS.length);
   for (const item of SHOP_ITEMS) {
     assert.ok(item.cost > 0 && item.cost % 50 === 0, `${item.id} cost ${item.cost}`);
     assert.ok(item.name.length > 0 && item.desc.length > 0);

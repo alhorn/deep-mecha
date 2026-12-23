@@ -16,8 +16,10 @@ import {
 } from './build.ts';
 import type { Build } from './build.ts';
 import type { Progress } from './missions.ts';
+import { MODULE_DEFS, MODULE_ORDER, isModuleId, moduleShopId } from './modules.ts';
+import type { ModuleId } from './modules.ts';
 
-export type ShopSlot = 'frame' | 'right' | 'blade' | 'shoulder' | 'paint';
+export type ShopSlot = 'frame' | 'right' | 'blade' | 'shoulder' | 'paint' | 'module';
 export type ShopItemId =
   | 'frame_vanguard'
   | 'right_railgun'
@@ -25,7 +27,8 @@ export type ShopItemId =
   | 'shoulder_siege'
   | 'paint_crimson'
   | 'paint_arctic'
-  | 'paint_desert';
+  | 'paint_desert'
+  | `mod_${ModuleId}`;
 
 export interface ShopItem {
   id: ShopItemId;
@@ -94,6 +97,18 @@ export const SHOP_ITEMS: ShopItem[] = [
     desc: 'Sun-baked sand and rust camouflage.',
     cost: 2500,
   },
+  // Passive modules: buying one unlocks it for the three module slots in the hangar.
+  ...MODULE_ORDER.map((m: ModuleId): ShopItem => {
+    const def = MODULE_DEFS[m];
+    return {
+      id: moduleShopId(m) as ShopItemId,
+      slot: 'module',
+      value: m,
+      name: `${def.code} ${def.name}`,
+      desc: def.desc,
+      cost: def.cost,
+    };
+  }),
 ];
 
 const ITEM_INDEX = new Map<string, ShopItem>(SHOP_ITEMS.map((i) => [i.id, i]));
@@ -152,6 +167,7 @@ export function buyItem(progress: Progress, id: string): BuyResult {
 
 /** Ordered build choices for a slot that the player owns (for hangar ⮜ ⮞ cycling). */
 export function ownedChoices(progress: Progress, slot: ShopSlot): string[] {
+  if (slot === 'module') return MODULE_ORDER.filter((m) => isChoiceOwned(progress, 'module', m));
   const all: readonly string[] =
     slot === 'frame'
       ? FRAME_ORDER
@@ -198,5 +214,7 @@ export function shopItemExists(item: ShopItem): boolean {
       return item.value in SHOULDERS;
     case 'paint':
       return item.value in PAINTS;
+    case 'module':
+      return isModuleId(item.value);
   }
 }

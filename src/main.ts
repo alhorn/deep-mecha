@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import './style.css';
-import { MAP_WEATHER, collideArena, getColliders, getMap, getSolidBoxes } from './sim/arena.ts';
-import type { ArenaThemeId, Box, MapId, SolidBox } from './sim/arena.ts';
+import { collideArena, getColliders, getMap, getSolidBoxes, mapWeather } from './sim/arena.ts';
+import type { ArenaThemeId, Box, MapDef, MapId, SolidBox } from './sim/arena.ts';
+import { activeModules, applyModules, cycleModule, stepModuleRepair } from './sim/modules.ts';
+import type { ModuleEffects } from './sim/modules.ts';
+import { ENDLESS_ID, createEndlessRun, generateSortieMap, makeEndlessDef, recordEndlessRun, stepEndless } from './sim/endless.ts';
+import type { EndlessEvent, EndlessState, SortieId } from './sim/endless.ts';
 import { createDestructibles, damagePropsInRadius, propCollider, propSolid, segmentHitProp } from './sim/props.ts';
 import type { DestructibleProp } from './sim/props.ts';
 import { createMechState, stepMech, wrapAngle } from './sim/mech.ts';
@@ -11,7 +15,7 @@ import { resolveCamera } from './sim/camera.ts';
 import type { CombatContext, CombatEvent, CombatState } from './sim/combat.ts';
 import { createEnemy, stepAi } from './sim/ai.ts';
 import type { AiEnemy, AiEvent, AiState, EnemyKind } from './sim/ai.ts';
-import { BLADES, PAINTS, getFrameStats, loadBuild, saveBuild } from './sim/build.ts';
+import { BLADES, PAINTS, getFrameStats, loadBuild, resolveLoadout, saveBuild } from './sim/build.ts';
 import type { Build } from './sim/build.ts';
 import { buyItem, sanitizeOwnedBuild } from './sim/shop.ts';
 import type { ShopItemId } from './sim/shop.ts';
@@ -185,10 +189,18 @@ class Game {
 
   // --- build / runtime state
   private build: Build = loadBuild();
-  private stats: MechStats = getFrameStats(this.build.frame);
   private progress: Progress = loadProgress();
+  /** Active passive-module effects for the current build + equipped slots (stats, loadout tweaks, AP regen, credits). */
+  private modFx: ModuleEffects = applyModules(getFrameStats(this.build.frame), resolveLoadout(this.build), []);
+  private stats: MechStats = this.modFx.stats;
   private missionDef: MissionDef = getMission(this.progress.selected);
   private mission: MissionState | null = null;
+  /** Active endless survival run (null during campaign missions / hangar). */
+  private endless: EndlessState | null = null;
+  private endlessSelected = false;
+  /** Arena definition currently built into the world (built-in map or a generated sortie arena). */
+  private currentMap: MapDef = getMap('yard');
+  private noDamageTimer = 0;
   private mech = createMechState(0, 4);
   private combat: CombatState = createCombatState(this.build);
   private enemies: AiEnemy[] = [];
@@ -270,8 +282,9 @@ class Game {
         this.applyBuildToRig();
       },
       onDeploy: () => this.startMission(),
-      onSelectMission: (id) => this.selectMission(id),
+      onSelectMission: (id) => this.selectSortie(id),
       onBuy: (id) => this.buyShopItem(id),
+      onCycleModule: (slot, dir) => this.cycleModuleSlot(slot, dir),
     });
     this.resultEl.addEventListener('click', () => this.backToHangar());
     getEl('abort-btn').addEventListener('click', () => this.abortMission());
@@ -297,14 +310,17 @@ class Game {
   // Build / mission lifecycle
   // -------------------------------------------------------------------------
 
-  /** Swap in the arena layout for a map (rebuilds geometry + colliders only when the map changes). */
-  private setMap(id: MapId, theme: ArenaThemeId): void {
-    const map = getMap(id);
-    if (this.mapId !== id || !this.world) {
+  /**
+   * Swap in the arena layout for a map (built-in id or a generated MapDef; rebuilds geometry +
+   * colliders only when the map actually changes).
+   */
+  private setMap(mapOrId: MapId | MapDef, theme: ArenaThemeId): void {
+    const map = typeof mapOrId === 'string' ? getMap(mapOrId) : mapOrId;
+    if (!this.world || this.currentMap !== map || this.mapId !== map.id) {
       if (this.world) disposeWorld(this.scene, this.world);
       this.world = buildWorld(this.scene, map);
-      this.baseColliders = getColliders(id);
-      this.baseSolidBoxes = getSolidBoxes(id);
+      this.baseColliders = getColliders(map);
+      this.baseSolidBoxes = getSolidBoxes(map);
       this.baseCamBlockers = [...this.baseSolidBoxes];
       for (const o of map.overheads) {
         this.baseCamBlockers.push({
@@ -318,7 +334,8 @@ class Game {
       }
       this.destructibles = createDestructibles(map);
       this.refreshDynamicColliders();
-      this.mapId = id;
+      this.currentMap = map;
+      this.mapId = map.id;
       this.arenaHalf = map.half;
       // Large maps need a farther far-plane so distant walls are not clipped before the fog hides them.
       this.camera.far = Math.max(220, map.half * 3.8);
@@ -327,7 +344,7 @@ class Game {
     }
     applyWorldTheme(this.scene, this.world, theme);
     // Weather is created after the initial setMap() call in the constructor, hence the guard.
-    this.weather?.setMode(MAP_WEATHER[id] ?? 'clear', this.camera.position);
+    this.weather?.setMode(mapWeather(map), this.camera.position);
   }
 
   /** Rebuild the collision / raycast / camera lists: static arena data + alive destructible props. */
@@ -340,7 +357,7 @@ class Game {
 
   /** Restore all destructible props and clear rubble/scorches (entering hangar / deploying). */
   private resetProps(): void {
-    this.destructibles = createDestructibles(getMap(this.missionDef.map));
+    this.destructibles = createDestructibles(this.currentMap);
     this.refreshDynamicColliders();
     resetWorldProps(this.world);
     this.pendingPropBlasts = [];
@@ -392,6 +409,17 @@ class Game {
     }
   }
 
+  /** Recompute passive-module effects and the effective frame stats for the current build + slots. */
+  private refreshModStats(): void {
+    this.modFx = applyModules(getFrameStats(this.build.frame), resolveLoadout(this.build), activeModules(this.progress));
+    this.stats = this.modFx.stats;
+  }
+
+  /** Currently highlighted hangar sortie: the endless row or the selected campaign operation. */
+  private selectionId(): SortieId {
+    return this.endlessSelected ? ENDLESS_ID : this.missionDef.id;
+  }
+
   private applyBuildToRig(): void {
     if (this.rig) this.scene.remove(this.rig.root);
     const visual: MechVisualOptions = {
@@ -409,7 +437,7 @@ class Game {
     const mat = this.bladeRing.material as THREE.MeshBasicMaterial;
     mat.color.setHex(bladeSpec.color);
     this.bladeRing.scale.setScalar(bladeSpec.range / 9.5);
-    this.stats = getFrameStats(this.build.frame);
+    this.refreshModStats();
 
     rig.root.position.set(this.mech.x, 0, this.mech.z);
     rig.root.rotation.y = this.gameState === 'hangar' ? this.hangarSpin : this.mech.yaw;
@@ -472,22 +500,28 @@ class Game {
     this.hud.setMission({ code: def.code, name: def.name, objective: def.brief });
   }
 
-  private selectMission(id: MissionId): void {
+  private selectSortie(id: SortieId): void {
     if (this.gameState !== 'hangar') return;
-    const def = getMission(id);
-    if (!isMissionUnlocked(def, this.progress)) return;
-    const next = selectMissionInProgress(this.progress, id);
-    if (next === this.progress) return;
-    this.progress = next;
-    this.missionDef = def;
-    saveProgress(this.progress);
-    this.setMap(def.map, def.theme);
-    const spawn = getMap(def.map).spawn;
+    if (id === ENDLESS_ID) {
+      this.selectEndless();
+      return;
+    }
+    this.selectMission(id);
+  }
+
+  /** Highlight the endless survival row and show a freshly generated preview arena in the hangar. */
+  private selectEndless(): void {
+    this.endlessSelected = true;
+    const preview = generateSortieMap((Date.now() ^ 0x5bd1e995) >>> 0);
+    this.setMap(preview, preview.theme);
+    this.resetProps();
+    const spawn = preview.spawn;
     this.mech = createMechState(spawn.x, spawn.z);
     this.aimYaw = spawn.yaw;
     this.hangarSpin = 0.65;
-    this.updateMissionTexts();
-    this.hangarUi.show(this.build, this.progress, def.id);
+    this.hintMissionEl.textContent = 'MISSION: ENDLESS SURVIVAL — SURVIVE THE RANDOM SORTIE';
+    this.hud.setMission({ code: 'ENDLESS', name: 'POLYGON SURVIVAL', objective: 'SURVIVE THE ENDLESS SORTIE' });
+    this.hangarUi.show(this.build, this.progress, ENDLESS_ID);
   }
 
   /** Spend credits on a supply-shop unlock; also drops any unowned build choice back to defaults. */
@@ -498,7 +532,38 @@ class Game {
     this.progress = res.progress;
     saveProgress(this.progress);
     this.build = sanitizeOwnedBuild(this.build, this.progress);
-    this.hangarUi.show(this.build, this.progress, this.missionDef.id);
+    this.refreshModStats();
+    this.hangarUi.show(this.build, this.progress, this.selectionId());
+  }
+
+  /** Equip / unequip a passive module in one of the three slots. */
+  private cycleModuleSlot(slot: number, dir: 1 | -1): void {
+    if (this.gameState !== 'hangar') return;
+    const next = cycleModule(this.progress.modules, slot, dir, this.progress);
+    if (next.every((m, i) => m === this.progress.modules[i])) return;
+    this.progress = { ...this.progress, modules: next };
+    saveProgress(this.progress);
+    this.refreshModStats();
+    this.hangarUi.show(this.build, this.progress, this.selectionId());
+  }
+
+  private selectMission(id: MissionId): void {
+    if (this.gameState !== 'hangar') return;
+    const def = getMission(id);
+    if (!isMissionUnlocked(def, this.progress)) return;
+    const next = selectMissionInProgress(this.progress, id);
+    if (next === this.progress && !this.endlessSelected) return;
+    this.progress = next;
+    this.endlessSelected = false;
+    this.missionDef = def;
+    saveProgress(this.progress);
+    this.setMap(def.map, def.theme);
+    const spawn = getMap(def.map).spawn;
+    this.mech = createMechState(spawn.x, spawn.z);
+    this.aimYaw = spawn.yaw;
+    this.hangarSpin = 0.65;
+    this.updateMissionTexts();
+    this.hangarUi.show(this.build, this.progress, def.id);
   }
 
   private backToHangar(): void {
@@ -516,6 +581,9 @@ class Game {
     if (document.pointerLockElement) document.exitPointerLock();
     this.clearProjectilesAndFx();
     for (const visual of this.enemyVisuals.values()) visual.root.visible = false;
+    this.endless = null;
+    this.endlessSelected = false;
+    this.mission = null;
     this.missionDef = getMission(this.progress.selected);
     this.build = sanitizeOwnedBuild(this.build, this.progress);
     this.setMap(this.missionDef.map, this.missionDef.theme);
@@ -540,14 +608,20 @@ class Game {
 
   private startMission(): void {
     if (this.gameState !== 'hangar') return;
+    if (this.endlessSelected) {
+      this.startEndless();
+      return;
+    }
     const def = this.missionDef;
     this.build = sanitizeOwnedBuild(this.build, this.progress);
     saveBuild(this.build);
-    this.stats = getFrameStats(this.build.frame);
     this.setMap(def.map, def.theme);
     this.resetProps();
     this.clearProjectilesAndFx();
-    this.combat = createCombatState(this.build);
+    this.endless = null;
+    this.mission = null;
+    this.refreshModStats();
+    this.combat = createCombatState(this.build, activeModules(this.progress));
     const spawn = getMap(def.map).spawn;
     this.mech = createMechState(spawn.x, spawn.z);
     this.applyBuildToRig();
@@ -565,11 +639,75 @@ class Game {
     this.lookGrace = 0;
     this.dodgePending = false;
     this.hurtTimer = 0;
+    this.noDamageTimer = 0;
     this.hurtEl.style.opacity = '0';
     this.hangarUi.hide();
     this.resultEl.classList.add('hidden');
     this.hudEl.classList.remove('hidden');
     this.gameState = 'playing';
+  }
+
+  /** Deploy into the endless survival sortie: fresh random arena, wave 1 incoming shortly. */
+  private startEndless(): void {
+    this.build = sanitizeOwnedBuild(this.build, this.progress);
+    saveBuild(this.build);
+    const seed = (((Date.now() & 0xffffffff) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1;
+    const run = createEndlessRun(seed);
+    const map = run.map;
+    this.endless = run.state;
+    this.endlessSelected = false;
+    this.mission = null;
+    this.missionDef = makeEndlessDef(map);
+    this.setMap(map, map.theme);
+    this.resetProps();
+    this.clearProjectilesAndFx();
+    this.refreshModStats();
+    this.combat = createCombatState(this.build, activeModules(this.progress));
+    const spawn = map.spawn;
+    this.mech = createMechState(spawn.x, spawn.z);
+    this.applyBuildToRig();
+    this.clearEnemyVisuals();
+    this.enemies = [];
+    this.ai = { shots: [], nextShotId: 1, engageDelay: 0.8 };
+    this.aimYaw = spawn.yaw;
+    this.aimPitch = 0.22;
+    this.input.setAim(spawn.yaw, 0.22);
+    this.camPos.set(0, 0, 0);
+    this.camReady = false;
+    this.accumulator = 0;
+    this.lastTime = performance.now();
+    this.elapsed = 0;
+    this.missionTime = 0;
+    this.lookGrace = 0;
+    this.dodgePending = false;
+    this.hurtTimer = 0;
+    this.noDamageTimer = 0;
+    this.hurtEl.style.opacity = '0';
+    this.hintMissionEl.textContent = 'MISSION: ENDLESS SURVIVAL — SURVIVE THE RANDOM SORTIE';
+    this.hud.setMission({ code: 'ENDLESS', name: 'POLYGON SURVIVAL', objective: 'SURVIVE THE ENDLESS SORTIE' });
+    this.hangarUi.hide();
+    this.resultEl.classList.add('hidden');
+    this.hudEl.classList.remove('hidden');
+    this.gameState = 'playing';
+    this.hud.announce(`SORTIE // ${map.name}`);
+  }
+
+  private handleEndlessEvents(events: EndlessEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === 'spawn') {
+        for (const e of ev.enemies) {
+          this.addEnemyVisual(e);
+          this.effects.addSpark({ x: e.x, y: e.y + e.height * 0.55, z: e.z }, 0x7fe6ff, 1.4);
+        }
+        this.hud.announce(`WAVE ${ev.wave} INBOUND`);
+      } else {
+        // Wave cleared: small field repair + energy refill, credits banked for the end of the run.
+        this.combat.ap = Math.min(this.combat.maxAp, this.combat.ap + this.combat.maxAp * 0.1);
+        this.mech.energy = this.stats.energyMax;
+        this.popups.spawn(`+${ev.credits} CR`, this.mech.x, this.mech.y + 4.6, this.mech.z, this.camera, 'dmg');
+        this.hud.announce(`WAVE ${ev.wave} CLEARED · +${ev.credits} CR`);
+      }
+    }
   }
 
   private handleMissionEvents(events: MissionEvent[], silent = false): void {
@@ -699,10 +837,26 @@ class Game {
         if (aiEvents.length > 0) this.handleAiEvents(aiEvents);
 
         this.elapsed += FIXED_DT;
-        if (this.gameState === 'playing' && this.mission) {
+        if (this.gameState === 'playing') {
           this.missionTime += FIXED_DT;
-          const missionEvents = stepMission(this.mission, this.enemies, FIXED_DT, m);
-          if (missionEvents.length > 0) this.handleMissionEvents(missionEvents);
+          if (this.endless) {
+            const endlessEvents = stepEndless(this.endless, this.enemies, FIXED_DT, m);
+            if (endlessEvents.length > 0) this.handleEndlessEvents(endlessEvents);
+          } else if (this.mission) {
+            const missionEvents = stepMission(this.mission, this.enemies, FIXED_DT, m);
+            if (missionEvents.length > 0) this.handleMissionEvents(missionEvents);
+          }
+          // Nano-repair module: slowly restores AP once out of combat.
+          if (this.modFx.apRegen > 0) {
+            this.noDamageTimer += FIXED_DT;
+            this.combat.ap = stepModuleRepair(
+              this.combat.ap,
+              this.combat.maxAp,
+              this.modFx.apRegen,
+              FIXED_DT,
+              this.noDamageTimer >= this.modFx.repairDelay,
+            );
+          }
           if (this.pendingPropBlasts.length > 0 && this.gameState === 'playing') {
             const blasts = this.pendingPropBlasts.splice(0);
             for (const b of blasts) this.applyPropBlast(b.x, b.y, b.z, b.radius, b.damage);
@@ -842,11 +996,33 @@ class Game {
     sub.textContent = `${outcomeText} · TIME ${formatTime(t)} · AP ${Math.round(this.combat.ap)}/${this.combat.maxAp} · KILLS ${this.combat.kills}`;
     unlockEl.textContent = '';
 
+    if (this.endless) {
+      // Endless sortie ended (the mech was destroyed): bank cleared-wave credits and record the best run.
+      const run = this.endless;
+      this.endless = null;
+      const prevBest = this.progress.endlessBest;
+      const outcome = recordEndlessRun(this.progress, {
+        wave: run.wave,
+        cleared: run.clearedWaves,
+        time: run.totalTime,
+        credits: run.credits,
+      });
+      this.progress = selectMissionInProgress(outcome.progress, this.progress.selected);
+      saveProgress(this.progress);
+      title.textContent = 'SIGNAL LOST';
+      missionEl.textContent = `ENDLESS // POLYGON SURVIVAL — ${run.map.name}`;
+      sub.textContent = `SORTIE OVER · WAVES CLEARED ${run.clearedWaves} · TIME ${formatTime(run.totalTime)} · KILLS ${this.combat.kills}`;
+      rankRow.classList.add('hidden');
+      creditsEl.textContent = `+${creditText(outcome.earned)} CR`;
+      unlockEl.textContent = outcome.isBest ? `NEW BEST: WAVE ${run.clearedWaves}` : `BEST: WAVE ${prevBest?.wave ?? 0}`;
+      return;
+    }
+
     if (kind === 'victory') {
       title.textContent = 'AREA SECURED';
       const apFrac = this.combat.maxAp > 0 ? this.combat.ap / this.combat.maxAp : 0;
       const rank = rateMission(def, { time: t, apFrac });
-      const outcome = recordVictory(this.progress, def, { rank, time: t });
+      const outcome = recordVictory(this.progress, def, { rank, time: t, creditMul: this.modFx.creditMul });
       // Jump the hangar selection to the newly unlocked mission (or keep the current one).
       this.progress = selectMissionInProgress(outcome.progress, outcome.unlocked ?? def.id);
       saveProgress(this.progress);
@@ -981,6 +1157,7 @@ class Game {
           break;
         case 'playerHit':
           this.hurtTimer = 0.35;
+          this.noDamageTimer = 0;
           this.effects.addSpark({ x: ev.x, y: ev.y, z: ev.z }, 0xff5a3a, 0.6);
           this.popups.spawn(`-${ev.amount}`, this.mech.x, this.mech.y + 4.4, this.mech.z, this.camera, 'hurt');
           if (ev.killed) this.finish('defeat');
@@ -1141,7 +1318,22 @@ class Game {
       missileName: loadout.missile.name,
       bladeName: loadout.blade.name,
     });
-    if (this.mission) {
+    if (this.endless) {
+      const run = this.endless;
+      const alive = this.enemies.filter((e) => e.alive).length;
+      const hostiles = run.waveActive
+        ? `WAVE ${run.wave} · HOSTILES ${alive}`
+        : run.wave === 0
+          ? 'HOSTILES INBOUND'
+          : `WAVE ${run.wave} CLEARED · NEXT IN ${Math.max(1, Math.ceil(run.intermission))}`;
+      this.hud.updateMission({
+        timer: formatTime(run.totalTime),
+        timerLabel: 'TIME',
+        urgent: false,
+        hostiles,
+        clear: false,
+      });
+    } else if (this.mission) {
       const timer = missionTimerInfo(this.mission);
       const hostiles = missionHostileInfo(this.mission, this.enemies);
       this.hud.updateMission({

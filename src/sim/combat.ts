@@ -2,8 +2,10 @@
 // The renderer consumes the events emitted by stepCombat to spawn visual effects.
 
 import type { SolidBox } from './arena.ts';
-import { BLADES, DEFAULT_BUILD, FRAMES, RIFLES, SHOULDERS, resolveLoadout } from './build.ts';
+import { BLADES, DEFAULT_BUILD, FRAMES, RIFLES, SHOULDERS, getFrameStats, resolveLoadout } from './build.ts';
 import type { Build, Loadout } from './build.ts';
+import { applyModules } from './modules.ts';
+import type { ModuleId } from './modules.ts';
 
 export interface Vec3 {
   x: number;
@@ -105,11 +107,15 @@ export function enemyCenter(e: EnemyTarget): Vec3 {
   return { x: e.x, y: e.y + e.height * 0.55, z: e.z };
 }
 
-export function createCombatState(build: Build = DEFAULT_BUILD): CombatState {
-  const loadout = resolveLoadout(build);
+export function createCombatState(build: Build = DEFAULT_BUILD, modules: ModuleId[] = []): CombatState {
+  const base = resolveLoadout(build);
+  // Passive modules tune the loadout (magazines, reload, blade) and can raise maximum AP.
+  const fx = modules.length > 0 ? applyModules(getFrameStats(build.frame), base, modules) : null;
+  const loadout = fx ? fx.loadout : base;
+  const maxAp = Math.round(loadout.frame.ap * (fx ? fx.maxApMul : 1));
   return {
-    ap: loadout.frame.ap,
-    maxAp: loadout.frame.ap,
+    ap: maxAp,
+    maxAp,
     lockId: null,
     rifleAmmo: loadout.rifle.mag,
     rifleReload: 0,
