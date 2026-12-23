@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MECH CORE // HANGAR</title>
+    <link rel="icon" href="data:," />
+    <script type="module" crossorigin src="./assets/index-BRCfMePs.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BsVDClU6.css">
+  </head>
+  <body>
+    <div id="frame">
+      <canvas id="game"></canvas>
+      <div id="hurt"></div>
+      <div id="hud" class="hidden">
+        <div class="hud-tl">
+          <div class="bar-row">
+            <span class="lbl">AP</span>
+            <div class="bar ap"><div class="fill" id="ap-fill" style="width: 100%"></div></div>
+            <span class="val" id="ap-val">2000</span>
+          </div>
+          <div class="bar-row">
+            <span class="lbl">EN</span>
+            <div class="bar en"><div class="fill" id="energy-fill"></div></div>
+            <span class="val" id="energy-val">100</span>
+          </div>
+        </div>
+        <div class="hud-tr">
+          <span id="state-chip" data-state="GROUND">GROUND</span>
+          <div id="hostiles">HOSTILES 0/0</div>
+        </div>
+        <div class="hud-tc">
+          <div id="mission-bar">
+            <span id="mission-code">OP-01</span>
+            <span id="mission-name">TRAINING GROUND</span>
+            <span id="mission-timer" data-label="TIME">00:00</span>
+          </div>
+          <div id="mission-objective">DESTROY ALL HOSTILES</div>
+          <div id="mission-announce"></div>
+        </div>
+        <div class="crosshair" id="crosshair">+</div>
+        <div id="lock-reticle" class="hidden">
+          <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+          <div class="target-bar"><div id="target-ap-fill"></div></div>
+          <div class="target-meta"><span id="target-name">RIFLEMAN-01</span><span id="target-dist">0m</span></div>
+        </div>
+        <div id="popups"></div>
+        <canvas id="minimap" width="160" height="160" aria-hidden="true"></canvas>
+        <div class="hud-br">
+          <div><span class="k">SPD</span> <span id="speed">000</span> <span class="u">km/h</span></div>
+          <div><span class="k">ALT</span> <span id="alt">0.0</span> <span class="u">m</span></div>
+        </div>
+        <div class="hud-bc">
+          <div class="weapon" id="w-rifle">
+            <span class="wk">LMB / J</span><span class="wn" id="w-rifle-name">RIFLE</span><span class="wa" id="w-rifle-ammo">48/48</span>
+          </div>
+          <div class="weapon" id="w-missile">
+            <span class="wk">RMB / K</span><span class="wn" id="w-missile-name">POD</span><span class="wa" id="w-missile-ammo">8/8</span>
+          </div>
+          <div class="weapon" id="w-blade">
+            <span class="wk">F</span><span class="wn" id="w-blade-name">BLADE</span><span class="wa" id="w-blade-state">READY</span>
+          </div>
+        </div>
+        <div class="hud-bl">
+          <div>WASD — move · MOUSE — aim · SHIFT — boost (tap = dodge) · SPACE — jump</div>
+          <div>TAB / Q — lock target · LMB — rifle · RMB — missiles · F — blade</div>
+          <div>ARROWS — aim fallback · GAMEPAD — supported</div>
+          <div>ESC / BACKSPACE — abort mission · return to hangar</div>
+        </div>
+      </div>
+      <div id="lock-hint" class="hidden">
+        <div class="hint-box">
+          <b>CLICK TO PILOT</b>
+          <span>WASD — move · SHIFT — boost / tap to dodge · SPACE — jump</span>
+          <span>TAB — lock target · LMB — rifle · RMB — missiles · F — blade</span>
+          <span id="hint-mission">MISSION: DESTROY ALL HOSTILES</span>
+          <button id="abort-btn" type="button">ABORT TO HANGAR <em>ESC</em></button>
+        </div>
+      </div>
+      <div id="hangar">
+        <div class="hangar-panel hangar-left">
+          <div class="hangar-head">
+            <div class="hangar-title">HANGAR // ASSEMBLY</div>
+            <div class="hangar-credits"><b id="credits-val">0</b> CR</div>
+          </div>
+          <div class="hangar-sub">BUILD YOUR NEXT MACHINE</div>
+          <div class="mission-block">
+            <div class="part-label">MISSION SELECT</div>
+            <div id="mission-list"></div>
+          </div>
+          <div class="part-row">
+            <div class="part-label">FRAME</div>
+            <div class="part-pick">
+              <button class="hbtn" id="h-frame-prev" type="button" aria-label="Previous frame">◀</button>
+              <div class="part-name"><span class="pcode" id="h-frame-code">MC-02</span><b id="h-frame-name">BALANCE</b></div>
+              <button class="hbtn" id="h-frame-next" type="button" aria-label="Next frame">▶</button>
+            </div>
+            <div class="part-desc" id="h-frame-desc"></div>
+          </div>
+          <div class="part-row">
+            <div class="part-label">RIGHT ARM</div>
+            <div class="part-pick">
+              <button class="hbtn" id="h-right-prev" type="button" aria-label="Previous right arm">◀</button>
+              <div class="part-name"><span class="pcode" id="h-right-code">RF-11</span><b id="h-right-name">RIFLE</b></div>
+              <button class="hbtn" id="h-right-next" type="button" aria-label="Next right arm">▶</button>
+            </div>
+            <div class="part-desc" id="h-right-desc"></div>
+          </div>
+          <div class="part-row">
+            <div class="part-label">LEFT ARM</div>
+            <div class="part-pick">
+              <button class="hbtn" id="h-blade-prev" type="button" aria-label="Previous left arm">◀</button>
+              <div class="part-name"><span class="pcode" id="h-blade-code">LS-02</span><b id="h-blade-name">BLADE</b></div>
+              <button class="hbtn" id="h-blade-next" type="button" aria-label="Next left arm">▶</button>
+            </div>
+            <div class="part-desc" id="h-blade-desc"></div>
+          </div>
+          <div class="part-row">
+            <div class="part-label">SHOULDER</div>
+            <div class="part-pick">
+              <button class="hbtn" id="h-shoulder-prev" type="button" aria-label="Previous shoulder">◀</button>
+              <div class="part-name"><span class="pcode" id="h-shoulder-code">MP-08</span><b id="h-shoulder-name">POD</b></div>
+              <button class="hbtn" id="h-shoulder-next" type="button" aria-label="Next shoulder">▶</button>
+            </div>
+            <div class="part-desc" id="h-shoulder-desc"></div>
+          </div>
+        </div>
+
+        <div class="hangar-panel hangar-right">
+          <div class="part-row paint-row">
+            <div class="part-label">PAINT</div>
+            <div class="part-pick">
+              <button class="hbtn" id="h-paint-prev" type="button" aria-label="Previous paint">◀</button>
+              <div class="part-name"><span class="pcode" id="h-paint-code">PT-00</span><b id="h-paint-name">STANDARD</b></div>
+              <button class="hbtn" id="h-paint-next" type="button" aria-label="Next paint">▶</button>
+            </div>
+            <div class="part-desc" id="h-paint-desc"></div>
+          </div>
+          <div class="hangar-title">SPEC SHEET</div>
+          <div class="hangar-sub">FRAME PERFORMANCE</div>
+          <div class="stat-line">
+            <span class="sk">AP</span><div class="sbar"><div class="sfill ap" id="s-ap"></div></div><span class="sv" id="v-ap">2000</span>
+          </div>
+          <div class="stat-line">
+            <span class="sk">SPD</span><div class="sbar"><div class="sfill spd" id="s-spd"></div></div><span class="sv" id="v-spd">47</span>
+          </div>
+          <div class="stat-line">
+            <span class="sk">BST</span><div class="sbar"><div class="sfill bst" id="s-bst"></div></div><span class="sv" id="v-bst">86</span>
+          </div>
+          <div class="stat-line">
+            <span class="sk">TRN</span><div class="sbar"><div class="sfill trn" id="s-trn"></div></div><span class="sv" id="v-trn">2.8</span>
+          </div>
+          <div class="weapon-spec">
+            <div class="ws-row"><span class="ws-tag" id="ws-rifle-tag">RF-11</span><span id="ws-rifle-stats"></span></div>
+            <div class="ws-row"><span class="ws-tag" id="ws-blade-tag">LS-02</span><span id="ws-blade-stats"></span></div>
+            <div class="ws-row"><span class="ws-tag" id="ws-msl-tag">MP-08</span><span id="ws-msl-stats"></span></div>
+          </div>
+          <div class="shop-block">
+            <div class="part-label">SUPPLY SHOP</div>
+            <div id="shop-list"></div>
+          </div>
+        </div>
+
+        <div class="hangar-bottom">
+          <div id="mission-info"></div>
+          <button id="deploy-btn" type="button">DEPLOY ▶</button>
+          <span class="hangar-hint">WASD move · MOUSE aim · SHIFT boost (tap = dodge) · SPACE jump · TAB lock · LMB rifle · RMB missiles · F blade</span>
+        </div>
+      </div>
+      <div id="result" class="hidden">
+        <div class="result-box">
+          <b id="result-title">AREA SECURED</b>
+          <span id="result-mission"></span>
+          <span id="result-sub"></span>
+          <div id="result-rank-row">
+            <span class="rr-lbl">RANK</span>
+            <span id="result-rank" data-rank="S">S</span>
+            <span id="result-credits">+0 CR</span>
+          </div>
+          <span id="result-unlock"></span>
+          <span class="result-hint">CLICK OR PRESS R TO RETURN TO HANGAR</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

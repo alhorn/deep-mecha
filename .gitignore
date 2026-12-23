@@ -1,0 +1,4 @@
+node_modules
+dist
+*.local
+mech-core-web.zip
