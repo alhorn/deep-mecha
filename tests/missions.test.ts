@@ -585,3 +585,79 @@ test('op06 BROKEN SKY: four waves mixing drones, snipers, firearms, rushers and 
   for (const e of full.enemies) e.alive = false;
   assert.deepEqual(stepMission(full.state, full.enemies, 0.016), [{ type: 'victory' }]);
 });
+
+
+// ---------------------------------------------------------------------------
+// Reinforcement spawns never land on the player
+// ---------------------------------------------------------------------------
+import { resolveSpawnPoint, SPAWN_CLEARANCE } from '../src/sim/missions.ts';
+
+test('resolveSpawnPoint keeps far authored points and slides unsafe ones to a free spot outside the clearance radius', () => {
+  const map = getMap('fortress');
+  const far = resolveSpawnPoint(map, 30, -30, 1.7, { x: 0, z: 36 });
+  assert.deepEqual(far, { x: 30, z: -30, moved: false });
+  const player = { x: 0, z: -30 };
+  for (const r of [1.25, 1.7, 2.3]) {
+    const res = resolveSpawnPoint(map, 0, -30, r, player); // exactly on top of the player
+    assert.equal(res.moved, true);
+    const d = Math.hypot(res.x - player.x, res.z - player.z);
+    assert.ok(d >= SPAWN_CLEARANCE - 1e-6, `spawn moved outside clearance (d=${d.toFixed(1)})`);
+    assert.ok(Math.abs(res.x) <= map.half - r && Math.abs(res.z) <= map.half - r, 'inside the arena');
+    for (const o of map.obstacles) {
+      const hit = res.x > o.x - o.w / 2 - r && res.x < o.x + o.w / 2 + r && res.z > o.z - o.d / 2 - r && res.z < o.z + o.d / 2 + r;
+      assert.ok(!hit, 'not inside a building or cover');
+    }
+    for (const c of map.cylinders) assert.ok(Math.hypot(res.x - c.x, res.z - c.z) >= c.r + r, 'not inside a round structure');
+  }
+  // Player squeezed into a corner: the search still finds a free spot instead of pushing through a wall.
+  const corner = resolveSpawnPoint(map, 44, 44, 1.7, { x: 45, z: 45 });
+  assert.equal(corner.moved, true);
+  assert.ok(Math.hypot(corner.x - 45, corner.z - 45) >= SPAWN_CLEARANCE - 1e-6);
+  assert.ok(Math.abs(corner.x) <= map.half - 1.7 && Math.abs(corner.z) <= map.half - 1.7);
+});
+
+test('later waves never materialise on top of the player (OP-01 wave 2 and OP-06 wave 5)', () => {
+  const def = getMission('op01');
+  const map = getMap(def.map);
+  const state = createMissionState(def);
+  const enemies: AiEnemy[] = [];
+  stepMission(state, enemies, 0);
+  // Player camps exactly on the authored wave-2 shooter spawn (0, -21).
+  const shooterSpawn = def.waves[1].spawns.find((s) => s.kind === 'shooter')!;
+  const player = { x: shooterSpawn.x, z: shooterSpawn.z };
+  state.time = 21.9;
+  const evs = stepMission(state, enemies, 0.2, player);
+  const spawn = evs.find((e) => e.type === 'spawn' && e.waveIndex === 1);
+  assert.ok(spawn && spawn.type === 'spawn');
+  for (const e of spawn.enemies) {
+    const r = ENEMY_TYPES[e.kind].radius;
+    const d = Math.hypot(e.x - player.x, e.z - player.z);
+    assert.ok(d >= SPAWN_CLEARANCE - 1e-6, `${e.kind} spawned ${d.toFixed(1)}m from the player`);
+    assert.ok(Math.abs(e.x) < map.half - r && Math.abs(e.z) < map.half - r, 'inside the arena');
+    for (const o of map.obstacles) {
+      const hit = e.x > o.x - o.w / 2 - r && e.x < o.x + o.w / 2 + r && e.z > o.z - o.d / 2 - r && e.z < o.z + o.d / 2 + r;
+      assert.ok(!hit, `${e.kind} spawned inside an obstacle`);
+    }
+  }
+  // The far authored spawn (rusher at -18, 2) is untouched.
+  const untouched = spawn.enemies.find((e) => e.kind === 'rusher');
+  assert.ok(untouched && Math.hypot(untouched.x - -18, untouched.z - 2) < 1e-6, 'far spawn stays at its authored spot');
+
+  // OP-06: player on the wave-5 heavy spawn (40, 28); the whole wave must appear elsewhere.
+  const def6 = getMission('op06');
+  const map6 = getMap(def6.map);
+  const s6 = createMissionState(def6);
+  const en6: AiEnemy[] = [];
+  stepMission(s6, en6, 0, { x: map6.spawn.x, z: map6.spawn.z });
+  s6.time = 69.9;
+  const p6 = { x: 40, z: 28 };
+  const ev6 = stepMission(s6, en6, 0.2, p6);
+  const sp6 = ev6.find((e) => e.type === 'spawn' && e.waveIndex === 4);
+  assert.ok(sp6 && sp6.type === 'spawn' && sp6.enemies.length === 4);
+  for (const e of sp6.enemies) {
+    const r = ENEMY_TYPES[e.kind].radius;
+    const d = Math.hypot(e.x - p6.x, e.z - p6.z);
+    assert.ok(d >= SPAWN_CLEARANCE - 1e-6, `${e.kind} spawned ${d.toFixed(1)}m from the camping player`);
+    assert.ok(Math.abs(e.x) < map6.half - r && Math.abs(e.z) < map6.half - r);
+  }
+});

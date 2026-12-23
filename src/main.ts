@@ -615,7 +615,7 @@ class Game {
         this.elapsed += FIXED_DT;
         if (this.gameState === 'playing' && this.mission) {
           this.missionTime += FIXED_DT;
-          const missionEvents = stepMission(this.mission, this.enemies, FIXED_DT);
+          const missionEvents = stepMission(this.mission, this.enemies, FIXED_DT, m);
           if (missionEvents.length > 0) this.handleMissionEvents(missionEvents);
         }
       } else {

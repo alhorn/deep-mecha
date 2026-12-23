@@ -1,10 +1,10 @@
 // Mission definitions, objective runtime, S/A/B/C rating, credits and meta-progression.
 // Pure logic (no DOM / Three.js): the game loop feeds in enemies and dt, and consumes events.
 
-import { createEnemy } from './ai.ts';
+import { createEnemy, ENEMY_TYPES } from './ai.ts';
 import type { AiEnemy, EnemyKind } from './ai.ts';
 import { getMap } from './arena.ts';
-import type { ArenaThemeId, MapId } from './arena.ts';
+import type { ArenaThemeId, MapDef, MapId } from './arena.ts';
 import { isShopItemId } from './shop.ts';
 import type { ShopItemId } from './shop.ts';
 
@@ -396,14 +396,83 @@ export function createMissionState(def: MissionDef): MissionState {
   };
 }
 
+/** New waves never materialise closer than this to the player (metres). */
+export const SPAWN_CLEARANCE = 14;
+
+export interface SpawnAvoid {
+  x: number;
+  z: number;
+}
+
+function spawnPointFree(
+  map: MapDef,
+  x: number,
+  z: number,
+  radius: number,
+  player: SpawnAvoid,
+  minDist: number,
+): boolean {
+  const edge = map.half - radius - 0.4;
+  if (Math.abs(x) > edge || Math.abs(z) > edge) return false;
+  if (Math.hypot(x - player.x, z - player.z) < minDist) return false;
+  for (const o of map.obstacles) {
+    if (
+      x > o.x - o.w / 2 - radius - 0.4 &&
+      x < o.x + o.w / 2 + radius + 0.4 &&
+      z > o.z - o.d / 2 - radius - 0.4 &&
+      z < o.z + o.d / 2 + radius + 0.4
+    ) {
+      return false;
+    }
+  }
+  for (const c of map.cylinders) {
+    if (Math.hypot(x - c.x, z - c.z) < c.r + radius + 0.4) return false;
+  }
+  return true;
+}
+
+/**
+ * Pick where a wave enemy actually appears. Authored spawn points are used as-is while they are
+ * safely away from the player; otherwise the spawn slides along the same bearing from the player
+ * to the nearest free spot outside the clearance radius (never inside walls, cover or the player).
+ */
+export function resolveSpawnPoint(
+  map: MapDef,
+  x: number,
+  z: number,
+  radius: number,
+  player?: SpawnAvoid,
+  minDist: number = SPAWN_CLEARANCE,
+): { x: number; z: number; moved: boolean } {
+  if (!player) return { x, z, moved: false };
+  if (spawnPointFree(map, x, z, radius, player, minDist)) return { x, z, moved: false };
+  const baseAng = Math.hypot(x - player.x, z - player.z) > 0.5 ? Math.atan2(z - player.z, x - player.x) : 0;
+  let best: { x: number; z: number; score: number } | null = null;
+  for (let d = minDist + 0.5; d <= minDist + 28 && !best; d += 2) {
+    for (let k = 0; k < 24; k++) {
+      const da = (k === 0 ? 0 : (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2)) * (Math.PI / 12);
+      const a = baseAng + da;
+      const cx = player.x + Math.cos(a) * d;
+      const cz = player.z + Math.sin(a) * d;
+      if (!spawnPointFree(map, cx, cz, radius, player, minDist)) continue;
+      const score = Math.hypot(cx - x, cz - z) + Math.abs(da) * 3;
+      if (!best || score < best.score) best = { x: cx, z: cz, score };
+    }
+  }
+  if (best) return { x: best.x, z: best.z, moved: true };
+  return { x, z, moved: false };
+}
+
 /**
  * Advance mission timers, spawn due waves into `enemies` and evaluate the objective.
  * Call once per fixed tick (and once with dt=0 right after createMissionState to spawn wave 0).
+ * Pass the player's current position so reinforcements never appear on top of them.
  */
-export function stepMission(state: MissionState, enemies: AiEnemy[], dt: number): MissionEvent[] {
+export function stepMission(state: MissionState, enemies: AiEnemy[], dt: number, player?: SpawnAvoid): MissionEvent[] {
   const events: MissionEvent[] = [];
   if (state.done) return events;
   const def = state.def;
+  const map = getMap(def.map);
   if (dt > 0) state.time += dt;
 
   while (state.nextWave < def.waves.length && def.waves[state.nextWave].at <= state.time + 1e-6) {
@@ -412,12 +481,14 @@ export function stepMission(state: MissionState, enemies: AiEnemy[], dt: number)
     state.nextWave++;
     const spawned: AiEnemy[] = [];
     for (const s of wave.spawns) {
-      const e = createEnemy(s.kind, state.nextEnemyId++, s.x, s.z, s.waypoints ?? [{ x: s.x, z: s.z }], {
+      // Never drop reinforcements on top of the player: slide the spawn to the nearest free spot outside the clearance radius.
+      const pt = resolveSpawnPoint(map, s.x, s.z, ENEMY_TYPES[s.kind].radius, player);
+      const e = createEnemy(s.kind, state.nextEnemyId++, pt.x, pt.z, s.waypoints ?? [{ x: s.x, z: s.z }], {
         name: s.name,
         ap: s.ap,
       });
       // Arrive facing the player insertion point of this mission's map.
-      const spawn = getMap(def.map).spawn;
+      const spawn = map.spawn;
       e.yaw = Math.atan2(e.x - spawn.x, spawn.z - e.z);
       if (s.role === 'target') state.targetIds.push(e.id);
       if (s.role === 'generator') state.generatorIds.push(e.id);
