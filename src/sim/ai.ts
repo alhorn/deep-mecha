@@ -393,6 +393,7 @@ export type AiEvent =
   | { type: 'enemyFire'; id: number; shotKind: 'bolt' | 'rocket' | 'rail'; x: number; y: number; z: number }
   | { type: 'enemyWindup'; id: number; x: number; y: number; z: number }
   | { type: 'enemySwing'; id: number; hit: boolean; x: number; y: number; z: number }
+  | { type: 'enemyDodge'; id: number; x: number; y: number; z: number; dirX: number; dirZ: number }
   | { type: 'explosion'; x: number; y: number; z: number; radius: number }
   | { type: 'bossPhase'; id: number; phase: number; x: number; y: number; z: number }
   | { type: 'summon'; id: number; kind: EnemyKind; x: number; z: number }
@@ -410,6 +411,31 @@ const ARENA_LIMIT = 32;
 const EVADE_TIME = 0.42;
 const EVADE_RANGE = 42;
 const EVADE_AIM_COS = Math.cos(0.62);
+
+/**
+ * Boost-dodge profiles for mech-type units: an incoming aimed shot or homing missile triggers a
+ * quick lateral boost burst (`impulse` × unit speed, instant launch speed carried by the glide),
+ * settling to `cruise` × speed for the rest of the evade window, then `cooldown` seconds before the
+ * next dodge. Drones keep the lighter sidestep (no launch impulse).
+ */
+const EVADE_PROFILE: Partial<Record<EnemyKind, { impulse: number; cruise: number; cooldown: number }>> = {
+  shooter: { impulse: 2.5, cruise: 1.55, cooldown: 1.6 },
+  rusher: { impulse: 1.5, cruise: 1.25, cooldown: 1.5 },
+  sniper: { impulse: 2.2, cruise: 1.5, cooldown: 2.0 },
+  heavy: { impulse: 1.9, cruise: 1.25, cooldown: 2.4 },
+  boss: { impulse: 1.8, cruise: 1.2, cooldown: 1.25 },
+  drone: { impulse: 0, cruise: 1.55, cooldown: 2.2 },
+};
+
+/** True when the probe point `dist` away along (lx, lz) is clear of every collider for this unit. */
+function lateralClear(e: AiEnemy, lx: number, lz: number, dist: number, colliders: Box[]): boolean {
+  const px = e.x + lx * dist;
+  const pz = e.z + lz * dist;
+  for (const b of colliders) {
+    if (px > b.minX - e.radius && px < b.maxX + e.radius && pz > b.minZ - e.radius && pz < b.maxZ + e.radius) return false;
+  }
+  return true;
+}
 
 export function createEnemy(
   kind: EnemyKind,
@@ -874,35 +900,53 @@ export function stepAi(
       const fwX = -Math.sin(e.yaw);
       const fwZ = -Math.cos(e.yaw);
 
-      // --- suppression: when the player is aiming at this unit and firing, break sideways fast
+      // --- suppression / boost-dodge: aimed gunfire or an incoming homing missile makes the unit
+      // break sideways on a burst of boost, like the player's quick dodge.
       if (e.evadeCooldown > 0) e.evadeCooldown -= dt;
       if (e.evadeTimer > 0) e.evadeTimer -= dt;
       if (e.retreatTimer > 0) e.retreatTimer -= dt;
       if (e.repositionTimer > 0) e.repositionTimer -= dt;
-      const canEvade =
-        e.kind === 'shooter' || e.kind === 'rusher' || e.kind === 'sniper' || e.kind === 'drone' || e.kind === 'heavy' || e.kind === 'boss';
-      if (
-        canEvade &&
-        e.evadeTimer <= 0 &&
-        e.evadeCooldown <= 0 &&
-        playerFiring &&
-        los &&
-        !playerDead &&
-        distP < EVADE_RANGE &&
-        e.chargeTimer <= 0
-      ) {
-        const pfX = -Math.sin(player.yaw);
-        const pfZ = -Math.cos(player.yaw);
-        const toEx = e.x - pCx;
-        const toEz = e.z - pCz;
-        const dE = Math.hypot(toEx, toEz);
-        if (dE > 1e-3 && (toEx * pfX + toEz * pfZ) / dE > EVADE_AIM_COS) {
+      const evadeProf = EVADE_PROFILE[e.kind];
+      if (evadeProf && e.evadeTimer <= 0 && e.evadeCooldown <= 0 && !playerDead && e.chargeTimer <= 0) {
+        let aimedFire = false;
+        if (playerFiring && los && distP < EVADE_RANGE) {
+          const pfX = -Math.sin(player.yaw);
+          const pfZ = -Math.cos(player.yaw);
+          const toEx = e.x - pCx;
+          const toEz = e.z - pCz;
+          const dE = Math.hypot(toEx, toEz);
+          aimedFire = dE > 1e-3 && (toEx * pfX + toEz * pfZ) / dE > EVADE_AIM_COS;
+        }
+        const incomingMissile = combat.missiles.some((m) => m.targetId === e.id);
+        const rusherBusy = e.kind === 'rusher' && (e.bladeWindup > 0 || e.bladeLunge > 0);
+        if ((aimedFire || incomingMissile) && !rusherBusy) {
+          // Pick the side that has free space ahead (fall back to the id-based side).
+          let dir = e.id % 2 === 0 ? 1 : -1;
+          if (evadeProf.impulse > 0) {
+            const probe = Math.max(2.5, t.speed * evadeProf.impulse * 0.25);
+            if (!lateralClear(e, -dirPz * dir, dirPx * dir, probe, colliders) && lateralClear(e, dirPz * dir, -dirPx * dir, probe, colliders)) {
+              dir = -dir;
+            }
+          }
           e.evadeTimer = EVADE_TIME;
-          e.evadeDir = e.id % 2 === 0 ? 1 : -1;
+          e.evadeDir = dir;
           e.strafeDir *= -1;
           e.strafeTimer = Math.max(e.strafeTimer, 1.4);
-          const baseCd = e.kind === 'rusher' ? 1.7 : e.kind === 'boss' ? 1.5 : e.kind === 'heavy' ? 3.2 : e.kind === 'sniper' ? 2.6 : 2.2;
-          e.evadeCooldown = baseCd + ((e.id * 11) % 7) * 0.12;
+          e.evadeCooldown = evadeProf.cooldown + ((e.id * 11) % 7) * 0.1;
+          if (evadeProf.impulse > 0) {
+            // Boost-dodge launch: instant lateral burst that the glide then carries.
+            e.vx = -dirPz * dir * t.speed * evadeProf.impulse;
+            e.vz = dirPx * dir * t.speed * evadeProf.impulse;
+          }
+          events.push({
+            type: 'enemyDodge',
+            id: e.id,
+            x: e.x,
+            y: e.y + e.height * 0.6,
+            z: e.z,
+            dirX: -dirPz * dir,
+            dirZ: dirPx * dir,
+          });
         }
       }
 
@@ -1255,11 +1299,12 @@ export function stepAi(
       }
     }
 
-    // --- evasive sidestep overrides normal movement (still facing the player)
-    if (e.mode === 'attack' && e.kind !== 'turret' && e.kind !== 'generator' && e.evadeTimer > 0 && e.bladeLunge <= 0 && e.chargeTimer <= 0) {
-      const boostK = e.kind === 'heavy' || e.kind === 'boss' ? 1.25 : 1.55;
-      dvx = -dirPz * e.evadeDir * t.speed * boostK;
-      dvz = dirPx * e.evadeDir * t.speed * boostK;
+    // --- evasive sidestep / boost-dodge overrides normal movement (still facing the player)
+    const evadeKindProf = EVADE_PROFILE[e.kind];
+    if (e.mode === 'attack' && evadeKindProf && e.evadeTimer > 0 && e.bladeLunge <= 0 && e.chargeTimer <= 0) {
+      const cruise = evadeKindProf.cruise;
+      dvx = -dirPz * e.evadeDir * t.speed * cruise;
+      dvz = dirPx * e.evadeDir * t.speed * cruise;
       wantsMove = true;
     }
 

@@ -579,3 +579,81 @@ test('titan stomp: a telegraphed shockwave hits a hugging player with an explosi
   const more = run(ai, enemies, player, combat, 0.7);
   assert.ok(!more.some((ev) => ev.type === 'explosion' && ev.radius >= 11), 'stomp respects its cooldown');
 });
+
+
+// ---------------------------------------------------------------------------
+// Boost-dodge: mechs kick out a lateral boost burst to evade incoming fire
+// ---------------------------------------------------------------------------
+
+test('boost-dodge: mechs launch sideways on a burst of speed when aimed fire comes in', () => {
+  const player = createMechState(0, 4);
+  const combat = createCombatState();
+  const ai = aiState();
+  const e = createEnemy('shooter', 1, 0, -14);
+  const enemies = [e];
+  run(ai, enemies, player, combat, 1.6);
+  assert.equal(e.mode, 'attack');
+  assert.equal(e.evadeTimer, 0, 'no dodge without incoming fire');
+  // Freeze the regular strafing so only the dodge burst moves the unit.
+  e.vx = 0;
+  e.vz = 0;
+  e.strafeTimer = 5;
+  e.evadeCooldown = 0;
+  const x0 = e.x;
+  const evs = stepAi(ai, enemies, player, combat, true, [], [], DT);
+  const dodge = evs.find((v) => v.type === 'enemyDodge');
+  assert.ok(dodge, 'enemyDodge event emitted');
+  assert.ok(dodge.type === 'enemyDodge' && Math.abs(dodge.dirX) > 0.9, 'burst is lateral to the player');
+  const launch = Math.hypot(e.vx, e.vz);
+  assert.ok(launch > ENEMY_TYPES.shooter.speed * 2.2, `launch speed ${launch.toFixed(1)} vs normal ${ENEMY_TYPES.shooter.speed}`);
+  assert.ok(e.evadeCooldown > 1.5, 'dodge cooldown armed');
+  // The burst carries the mech several metres sideways during the glide.
+  run(ai, enemies, player, combat, 0.4, { firing: true });
+  assert.ok(Math.abs(e.x - x0) > 3, `dodged sideways by ${Math.abs(e.x - x0).toFixed(1)}m`);
+});
+
+test('boost-dodge: an incoming homing missile also triggers the evasive burst without gunfire', () => {
+  const player = createMechState(0, 4);
+  const combat = createCombatState();
+  const ai = aiState();
+  const e = createEnemy('sniper', 2, 0, -24);
+  e.mode = 'attack';
+  e.yaw = Math.PI;
+  e.fireCooldown = 5;
+  e.vx = 0;
+  e.vz = 0;
+  const enemies = [e];
+  run(ai, enemies, player, combat, 0.1);
+  assert.equal(e.evadeTimer, 0, 'calm without incoming fire');
+  combat.missiles.push({ id: 1, x: 0, y: 3, z: 0, vx: 0, vy: 0, vz: -10, targetId: e.id, life: 3, age: 0 });
+  const evs = stepAi(ai, enemies, player, combat, false, [], [], DT);
+  assert.ok(evs.some((v) => v.type === 'enemyDodge' && v.id === e.id), 'dodge triggered by the incoming missile');
+  const launch = Math.hypot(e.vx, e.vz);
+  assert.ok(launch > ENEMY_TYPES.sniper.speed * 1.9, `sniper launch speed ${launch.toFixed(1)}`);
+  combat.missiles.length = 0;
+});
+
+test('boost-dodge: heavies dodge slower and the cooldown blocks chaining', () => {
+  const player = createMechState(0, 4);
+  const combat = createCombatState();
+  const ai = aiState();
+  const heavy = createEnemy('heavy', 1, 0, -14);
+  const enemies = [heavy];
+  run(ai, enemies, player, combat, 1.8);
+  assert.equal(heavy.mode, 'attack');
+  heavy.vx = 0;
+  heavy.vz = 0;
+  heavy.strafeTimer = 5;
+  heavy.evadeCooldown = 0;
+  const evs = stepAi(ai, enemies, player, combat, true, [], [], DT);
+  assert.ok(evs.some((v) => v.type === 'enemyDodge'));
+  const launch = Math.hypot(heavy.vx, heavy.vz);
+  assert.ok(launch > ENEMY_TYPES.heavy.speed * 1.7, `heavy launch ${launch.toFixed(1)}`);
+  assert.ok(launch < ENEMY_TYPES.shooter.speed * 2.5, 'slower than a rifleman burst');
+  assert.ok(heavy.evadeCooldown > 2.0);
+  // While on cooldown, sustained aimed fire cannot chain another dodge.
+  heavy.evadeTimer = 0;
+  const evs2 = stepAi(ai, enemies, player, combat, true, [], [], DT);
+  assert.equal(evs2.some((v) => v.type === 'enemyDodge'), false);
+  assert.equal(heavy.evadeTimer, 0);
+});

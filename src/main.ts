@@ -962,6 +962,17 @@ class Game {
             this.effects.addSpark({ x: this.mech.x, y: this.mech.y + 2.5, z: this.mech.z }, 0xff6a3a, 1.2);
           }
           break;
+        case 'enemyDodge': {
+          // Boost-dodge tell: kick sparks behind the unit and a short streak along the burst direction.
+          this.effects.addSpark({ x: ev.x - ev.dirX * 1.3, y: ev.y, z: ev.z - ev.dirZ * 1.3 }, 0xbfeaff, 1.0);
+          this.effects.addSpark({ x: ev.x, y: ev.y, z: ev.z }, 0xffb347, 0.6);
+          this.effects.addTracer(
+            { x: ev.x - ev.dirX * 1.6, y: ev.y, z: ev.z - ev.dirZ * 1.6 },
+            { x: ev.x + ev.dirX * 1.4, y: ev.y, z: ev.z + ev.dirZ * 1.4 },
+            0x9be8ff,
+          );
+          break;
+        }
         case 'explosion':
           this.effects.addExplosion(ev, ev.radius);
           addScorch(this.world, ev.x, ev.z, Math.min(4.2, ev.radius * 0.55));
@@ -1024,7 +1035,10 @@ class Game {
         const sp = Math.hypot(e.vx, e.vz);
         poseMech(visual.rig, {
           speed: sp,
-          boosting: (e.kind === 'rusher' && (e.bladeLunge > 0 || sp > 11)) || (e.kind === 'boss' && e.bossPhase >= 2),
+          boosting:
+            (e.kind === 'rusher' && (e.bladeLunge > 0 || sp > 11)) ||
+            (e.kind === 'boss' && e.bossPhase >= 2) ||
+            e.evadeTimer > 0,
           grounded: true,
           bobPhase: e.bobPhase,
           throttle: sp > 0.5 ? 1 : 0,
