@@ -6,6 +6,7 @@ import { BLADES, DEFAULT_BUILD, FRAMES, RIFLES, SHOULDERS, getFrameStats, resolv
 import type { Build, Loadout } from './build.ts';
 import { applyModules } from './modules.ts';
 import type { ModuleId } from './modules.ts';
+import { applyParts } from './parts.ts';
 
 export interface Vec3 {
   x: number;
@@ -64,6 +65,8 @@ export interface CombatState {
   hitMarker: number;
   /** Resolved weapons + frame of the current build. */
   loadout: Loadout;
+  /** Lock-on range multiplier (head parts). */
+  lockRangeMul: number;
 }
 
 export const COMBAT = {
@@ -109,13 +112,15 @@ export function enemyCenter(e: EnemyTarget): Vec3 {
 
 export function createCombatState(build: Build = DEFAULT_BUILD, modules: ModuleId[] = []): CombatState {
   const base = resolveLoadout(build);
-  // Passive modules tune the loadout (magazines, reload, blade) and can raise maximum AP.
-  const fx = modules.length > 0 ? applyModules(getFrameStats(build.frame), base, modules) : null;
-  const loadout = fx ? fx.loadout : base;
-  const maxAp = Math.round(loadout.frame.ap * (fx ? fx.maxApMul : 1));
+  // Body parts tune stats + loadout first, then passive modules layer on top.
+  const parts = applyParts(getFrameStats(build.frame), base, build);
+  const fx = modules.length > 0 ? applyModules(parts.stats, parts.loadout, modules) : null;
+  const loadout = fx ? fx.loadout : parts.loadout;
+  const maxAp = Math.round(loadout.frame.ap * parts.apMul * (fx ? fx.maxApMul : 1));
   return {
     ap: maxAp,
     maxAp,
+    lockRangeMul: parts.lockRangeMul,
     lockId: null,
     rifleAmmo: loadout.rifle.mag,
     rifleReload: 0,
@@ -169,6 +174,8 @@ export interface LockQuery {
   mechZ: number;
   aimYaw: number;
   boxes: SolidBox[];
+  /** Effective lock range (defaults to COMBAT.lockRange). */
+  lockRange?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -271,6 +278,7 @@ export function findLockCandidates(enemies: EnemyTarget[], q: LockQuery): number
   const dirX = -Math.sin(q.aimYaw);
   const dirZ = -Math.cos(q.aimYaw);
   const chestY = q.mechY + 3.1;
+  const maxRange = q.lockRange ?? COMBAT.lockRange;
   const scored: Array<{ id: number; score: number }> = [];
   for (const e of enemies) {
     if (!e.alive) continue;
@@ -279,7 +287,7 @@ export function findLockCandidates(enemies: EnemyTarget[], q: LockQuery): number
     const dy = c.y - chestY;
     const dz = c.z - q.mechZ;
     const distH = Math.hypot(dx, dz);
-    if (distH > COMBAT.lockRange) continue;
+    if (distH > maxRange) continue;
     if (dy < COMBAT.lockMinDotY * distH - 6 || dy > COMBAT.lockMaxDotY * distH + 10) continue;
     const dot = distH < 1e-6 ? 1 : (dx * dirX + dz * dirZ) / distH;
     if (dot < COMBAT.lockConeCos) continue;
@@ -401,6 +409,7 @@ export function stepCombat(
       mechZ: ctx.mechZ,
       aimYaw: ctx.aimYaw,
       boxes: ctx.boxes,
+      lockRange: COMBAT.lockRange * (state.lockRangeMul ?? 1),
     });
     const cur = state.lockId;
     if (cands.length === 0) {
@@ -690,6 +699,7 @@ export function stepCombat(
       mechZ: ctx.mechZ,
       aimYaw: ctx.aimYaw,
       boxes: ctx.boxes,
+      lockRange: COMBAT.lockRange * (state.lockRangeMul ?? 1),
     });
     state.lockId = cands[0] ?? nearestAlive(enemies, ctx.mechX, ctx.mechY, ctx.mechZ, null, ctx.boxes);
   }

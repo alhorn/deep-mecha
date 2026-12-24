@@ -167,9 +167,13 @@ test('validateBuild sanitizes corrupt storage and fills missing slots', () => {
     blade: 'blade',
     shoulder: 'pod',
     paint: 'olive',
+    head: 'std',
+    core: 'std',
+    arms: 'std',
+    legs: 'std',
   });
   const full: Build = { frame: 'light', right: 'gatling', blade: 'greatblade', shoulder: 'swarm', paint: 'desert' };
-  assert.deepEqual(validateBuild(full), full);
+  assert.deepEqual(validateBuild(full), { ...DEFAULT_BUILD, ...full });
   assert.equal(validateBuild({ paint: 'camouflage' }).paint, 'olive');
 });
 

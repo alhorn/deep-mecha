@@ -97,3 +97,17 @@ git add -A && git commit -m "..." && git push
 
 - **Passive modules (chips)**: nine modules are sold in the supply shop (`M-01 ARMOR PLATING` ? `M-09 SALVAGE RIG`). Buy one to unlock it, then equip up to three in the `PASSIVE MODULES` block of the hangar (right panel, ? ? cycles through owned modules and `EMPTY`; no duplicates). They tune frame stats (AP +15%, energy, boost, dodge, servos), weapon loadout (magazines +30%, reload ?15%, blade damage +20% / cooldown ?20%), nano repair (8 AP/s after 5 s out of combat) and salvage (+25% credits).
 - **Endless survival (`? ENDLESS SURVIVAL`)**: always-available row at the bottom of the mission list. Every run generates a fresh procedural arena (80?124 m, random theme/weather, buildings, container stacks, walls, towers/rocks, canopies/pipes) and an endless stream of waves that grow in size (3 ? 10 enemies) and armour (+7% AP per wave). `ACE` arrives every 5th wave, `COLOSSUS` every 10th. Clearing a wave banks 300 + 90 ? wave credits, restores 10% AP and refills energy. When the mech falls, banked credits are paid out and the best cleared wave is saved in the hangar.
+
+
+## Body-part customisation (Head / Core / Arms / Legs)
+
+Like Armored Core, the mech is now tuned per body part: besides the frame, right arm, left arm, shoulder, paint and passive modules, the hangar has a **BODY PARTS** block with four independently cycled slots. Every slot ships with the free stock `STD` part plus three premium variants sold in the supply shop (12 new shop items). Each premium part gives bonuses and a drawback:
+
+- **HEAD**: `HD-00 STANDARD` (free) ? `HD-14 OBSERVER` (3 500 CR: +35% lock range, -10% spread, -3% AP) ? `HD-25 GUNNER` (4 000: -22% spread, -12% reload, -8% energy regen) ? `HD-40 AEGIS` (5 500: +6% AP, +4 AP/s repair out of combat, +10% spread, -10% lock range).
+- **CORE**: `CO-00 STANDARD` (free) ? `CO-21 BASTION` (7 000: +14% AP, -5% speed and boost) ? `CO-33 REACTOR` (6 500: +25% energy capacity, +20% energy regen, -6% AP) ? `CO-45 HUNTER` (6 000: +8% boost speed and turn rate, -5% AP).
+- **ARMS**: `AR-00 STANDARD` (free) ? `AR-17 MARKSMAN` (4 500: -20% spread, -8% reload, -10% blade damage) ? `AR-29 BRAWLER` (5 500: +30% blade damage, -12% blade cooldown, +12% spread) ? `AR-36 HAULER` (5 000: +25% magazine size, +15% reload, +8% boost drain).
+- **LEGS**: `LG-00 STANDARD` (free) ? `LG-14 SPRINTER` (5 000: +12% speed, +10% strafe, -7% AP) ? `LG-27 STRIDER` (5 000: +18% jump, +25% air control, +8% dodge speed, -4% AP) ? `LG-39 ANCHOR` (6 000: +10% AP, +12% turn rate, -15% dodge cooldown, -7% speed).
+
+Each variant also changes the 3D silhouette: head shapes (observer tower with dish, wide gunner visor with twin scopes, armoured aegis helm), core chests (bastion slabs + ivory strip, glowing reactor eye with coils, swept hunter fins), arms (stabiliser rails, brawler pauldrons, hauler ammo crates) and legs (slim sprinter with calf fins, strider jump bells + thigh verniers, anchor outrigger foot pads + reinforced shins). Parts stack multiplicatively with each other, with passive modules and with the frame; the hangar spec sheet and weapon stats reflect the equipped parts, and the supply shop sells them alongside frames, weapons and modules. Stock parts are a no-op, so older saves without part slots keep working.
+
+The backpack thrusters were rebuilt too: engine pods now sit side by side on a booster deck with real air gaps (two bells on light/medium/vanguard, four on heavy) instead of overlapping.

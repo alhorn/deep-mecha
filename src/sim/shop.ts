@@ -18,8 +18,29 @@ import type { Build } from './build.ts';
 import type { Progress } from './missions.ts';
 import { MODULE_DEFS, MODULE_ORDER, isModuleId, moduleShopId } from './modules.ts';
 import type { ModuleId } from './modules.ts';
+import { PARTS, PART_SLOTS } from './parts.ts';
+import type { PartSlot } from './parts.ts';
+import {
+  ARMS_ORDER,
+  CORE_ORDER,
+  HEAD_ORDER,
+  LEGS_ORDER,
+} from './build.ts';
 
-export type ShopSlot = 'frame' | 'right' | 'blade' | 'shoulder' | 'paint' | 'module';
+export type ShopSlot = 'frame' | 'head' | 'core' | 'arms' | 'legs' | 'right' | 'blade' | 'shoulder' | 'paint' | 'module';
+export type PartShopItemId =
+  | 'head_scout'
+  | 'head_gunner'
+  | 'head_aegis'
+  | 'core_bastion'
+  | 'core_reactor'
+  | 'core_hunter'
+  | 'arms_marksman'
+  | 'arms_brawler'
+  | 'arms_hauler'
+  | 'legs_sprinter'
+  | 'legs_strider'
+  | 'legs_anchor';
 export type ShopItemId =
   | 'frame_vanguard'
   | 'right_railgun'
@@ -28,6 +49,7 @@ export type ShopItemId =
   | 'paint_crimson'
   | 'paint_arctic'
   | 'paint_desert'
+  | PartShopItemId
   | `mod_${ModuleId}`;
 
 export interface ShopItem {
@@ -109,6 +131,19 @@ export const SHOP_ITEMS: ShopItem[] = [
       cost: def.cost,
     };
   }),
+  // Body-part variants (head / core / arms / legs): stock 'std' part is always free.
+  ...(PART_SLOTS.flatMap((slot: PartSlot): ShopItem[] =>
+    PARTS[slot]
+      .filter((p) => p.cost > 0)
+      .map((p) => ({
+        id: `${slot}_${p.id}` as ShopItemId,
+        slot,
+        value: p.id,
+        name: `${p.code} ${p.name}`,
+        desc: p.desc,
+        cost: p.cost,
+      })),
+  ) as ShopItem[]),
 ];
 
 const ITEM_INDEX = new Map<string, ShopItem>(SHOP_ITEMS.map((i) => [i.id, i]));
@@ -171,13 +206,21 @@ export function ownedChoices(progress: Progress, slot: ShopSlot): string[] {
   const all: readonly string[] =
     slot === 'frame'
       ? FRAME_ORDER
-      : slot === 'right'
-        ? RIGHT_ORDER
-        : slot === 'blade'
-          ? BLADE_ORDER
-          : slot === 'shoulder'
-            ? SHOULDER_ORDER
-            : PAINT_ORDER;
+      : slot === 'head'
+        ? HEAD_ORDER
+        : slot === 'core'
+          ? CORE_ORDER
+          : slot === 'arms'
+            ? ARMS_ORDER
+            : slot === 'legs'
+              ? LEGS_ORDER
+              : slot === 'right'
+                ? RIGHT_ORDER
+                : slot === 'blade'
+                  ? BLADE_ORDER
+                  : slot === 'shoulder'
+                    ? SHOULDER_ORDER
+                    : PAINT_ORDER;
   return all.filter((v) => isChoiceOwned(progress, slot, v));
 }
 
@@ -185,7 +228,7 @@ export function ownedChoices(progress: Progress, slot: ShopSlot): string[] {
 export function cycleOwnedBuild(build: Build, slot: keyof Build, dir: 1 | -1, progress: Progress): Build {
   const opts = ownedChoices(progress, slot);
   if (opts.length === 0) return build;
-  const cur = opts.indexOf(build[slot]);
+  const cur = opts.indexOf((build[slot] ?? 'std') as string);
   const nextIdx = cur < 0 ? (dir > 0 ? 0 : opts.length - 1) : (cur + dir + opts.length) % opts.length;
   return { ...build, [slot]: opts[nextIdx] };
 }
@@ -198,6 +241,10 @@ export function sanitizeOwnedBuild(build: Build, progress: Progress): Build {
     blade: isChoiceOwned(progress, 'blade', build.blade) ? build.blade : DEFAULT_BUILD.blade,
     shoulder: isChoiceOwned(progress, 'shoulder', build.shoulder) ? build.shoulder : DEFAULT_BUILD.shoulder,
     paint: isChoiceOwned(progress, 'paint', build.paint) ? build.paint : DEFAULT_BUILD.paint,
+    head: isChoiceOwned(progress, 'head', build.head ?? 'std') ? (build.head ?? 'std') : 'std',
+    core: isChoiceOwned(progress, 'core', build.core ?? 'std') ? (build.core ?? 'std') : 'std',
+    arms: isChoiceOwned(progress, 'arms', build.arms ?? 'std') ? (build.arms ?? 'std') : 'std',
+    legs: isChoiceOwned(progress, 'legs', build.legs ?? 'std') ? (build.legs ?? 'std') : 'std',
   };
 }
 
@@ -216,5 +263,10 @@ export function shopItemExists(item: ShopItem): boolean {
       return item.value in PAINTS;
     case 'module':
       return isModuleId(item.value);
+    case 'head':
+    case 'core':
+    case 'arms':
+    case 'legs':
+      return PARTS[item.slot].some((p) => p.id === item.value && p.cost > 0);
   }
 }

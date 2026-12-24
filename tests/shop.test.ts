@@ -15,6 +15,7 @@ import {
 } from '../src/sim/shop.ts';
 import type { ShopItemId } from '../src/sim/shop.ts';
 import { MODULE_ORDER } from '../src/sim/modules.ts';
+import { PARTS, PART_SLOTS } from '../src/sim/parts.ts';
 import { defaultProgress, getMission, recordVictory, validateProgress } from '../src/sim/missions.ts';
 import { createCombatState, stepCombat } from '../src/sim/combat.ts';
 import type { CombatContext, EnemyTarget } from '../src/sim/combat.ts';
@@ -54,8 +55,10 @@ function run(state: ReturnType<typeof createCombatState>, enemies: EnemyTarget[]
 
 test('shop catalogue: part/paint unlocks plus passive modules with unique ids, sensible costs and real targets', () => {
   const moduleCount = MODULE_ORDER.length;
-  assert.equal(SHOP_ITEMS.length, 7 + moduleCount);
+  const partCount = PART_SLOTS.reduce((n, slot) => n + PARTS[slot].filter((p) => p.cost > 0).length, 0);
+  assert.equal(SHOP_ITEMS.length, 7 + moduleCount + partCount);
   assert.equal(SHOP_ITEMS.filter((i) => i.slot === 'module').length, moduleCount);
+  assert.equal(partCount, 12, 'three premium variants per body-part slot');
   assert.equal(new Set(SHOP_ITEMS.map((i) => i.id)).size, SHOP_ITEMS.length);
   assert.equal(new Set(SHOP_ITEMS.map((i) => `${i.slot}:${i.value}`)).size, SHOP_ITEMS.length);
   for (const item of SHOP_ITEMS) {
@@ -103,14 +106,14 @@ test('buying: credits are deducted, the item becomes owned, and invalid purchase
   assert.equal(unknown.reason, 'unknown');
 
   // Buying everything with enough credits leaves no purchasable item behind.
-  let wallet = { ...defaultProgress(), credits: 100000 };
+  let wallet = { ...defaultProgress(), credits: 250000 };
   for (const item of SHOP_ITEMS) {
     const res = buyItem(wallet, item.id);
     assert.equal(res.ok, true, `can buy ${item.id}`);
     wallet = res.progress;
   }
   assert.equal(wallet.owned.length, SHOP_ITEMS.length);
-  assert.equal(wallet.credits, 100000 - SHOP_ITEMS.reduce((n, i) => n + i.cost, 0));
+  assert.equal(wallet.credits, 250000 - SHOP_ITEMS.reduce((n, i) => n + i.cost, 0));
   for (const item of SHOP_ITEMS) assert.equal(buyItem(wallet, item.id).ok, false);
 });
 
@@ -139,7 +142,7 @@ test('owned choices drive hangar cycling and unowned parts fall back to defaults
   // A save that references unowned premium parts is sanitized back to the defaults.
   const hacked = { frame: 'vanguard', right: 'railgun', blade: 'phaseblade', shoulder: 'siege', paint: 'crimson' } as const;
   assert.deepEqual(sanitizeOwnedBuild({ ...hacked }, base), DEFAULT_BUILD);
-  assert.deepEqual(sanitizeOwnedBuild({ ...hacked }, rich), { ...hacked });
+  assert.deepEqual(sanitizeOwnedBuild({ ...hacked }, rich), { ...DEFAULT_BUILD, ...hacked });
 });
 
 test('progress validation keeps purchased items and defaults them to empty', () => {

@@ -1,12 +1,16 @@
 import * as THREE from 'three';
-import type { BladeId, FrameId, RightId, ShoulderId } from '../sim/build.ts';
+import type { ArmsId, BladeId, CoreId, FrameId, HeadId, LegsId, RightId, ShoulderId } from '../sim/build.ts';
 
-/** Visual configuration of a mech: frame silhouette plus equipped weapons. */
+/** Visual configuration of a mech: frame silhouette, body parts plus equipped weapons. */
 export interface MechVisualOptions {
   frame: FrameId;
   right: RightId;
   blade: BladeId;
   shoulder: ShoulderId;
+  head?: HeadId;
+  core?: CoreId;
+  arms?: ArmsId;
+  legs?: LegsId;
 }
 
 export const DEFAULT_VISUAL: MechVisualOptions = {
@@ -14,6 +18,10 @@ export const DEFAULT_VISUAL: MechVisualOptions = {
   right: 'rifle',
   blade: 'blade',
   shoulder: 'pod',
+  head: 'std',
+  core: 'std',
+  arms: 'std',
+  legs: 'std',
 };
 
 export interface MechRig {
@@ -339,6 +347,10 @@ export function createMechMesh(
   const right: RightId = options.right ?? DEFAULT_VISUAL.right;
   const blade: BladeId = options.blade ?? DEFAULT_VISUAL.blade;
   const shoulder: ShoulderId = options.shoulder ?? DEFAULT_VISUAL.shoulder;
+  const headId: HeadId = options.head ?? 'std';
+  const coreId: CoreId = options.core ?? 'std';
+  const armsId: ArmsId = options.arms ?? 'std';
+  const legsId: LegsId = options.legs ?? 'std';
   const d = FRAME_DIMS[frame];
   const cols: MechPalette = { ...BASE_COLORS, ...paletteOverrides };
 
@@ -522,6 +534,38 @@ export function createMechMesh(
     add(rr, taperBox(0.34, 0.2, 0.3, 0.16, ch * 0.62), L(steel));
     slats(rr, 4, 0.3, 0.09, 0.04, 0.05, L(ivoryDim), 0, 0, 0.1);
   }
+  // Core variant extras (torso styling beyond the stock chest).
+  if (coreId === 'bastion') {
+    chest.scale.set(1.05, 1, 1.04);
+    for (const side of [-1, 1]) {
+      add(chest, taperBox(0.3 * (cw / 1.98), 0.52, 0.26, 0.46, 0.52, 0), L(toneB), side * cw * 0.4, 0.02, -cd * 0.26, 0, -side * 0.42, 0);
+      add(chest, new THREE.BoxGeometry(0.06, 0.34, 0.06), L(ivory), side * cw * 0.52, 0.04, -cd * 0.2, 0, -side * 0.42, 0);
+      add(chest, new THREE.BoxGeometry(0.26, 0.06, 0.06), L(accent), side * cw * 0.32, -0.34 * sy, -cd * 0.44);
+    }
+    add(chest, extrudeProfile([[0.36, -0.56], [0.6, -0.42], [0.66, -0.2], [0.46, -0.26], [0.3, -0.4]], 0.5 * (cw / 1.98), 0.04), L(toneA), 0, 0, 0).scale.set(1, sy, sz);
+    add(chest, new THREE.BoxGeometry(cw * 0.34, 0.05, 0.07), L(ivory), 0, 0.14, -(0.93 * sz) - 0.04);
+  } else if (coreId === 'reactor') {
+    // Glowing reactor eye in the prow + coolant coils on the upper deck.
+    const rz = -(0.93 * sz) - 0.03;
+    add(chest, rot(cylGeo(0.26, 0.28, 0.16, 12), Math.PI / 2), L(steel), 0, 0.0, rz + 0.05);
+    add(chest, new THREE.TorusGeometry(0.21, 0.055, 6, 12), L(metal), 0, 0.0, rz - 0.02);
+    add(chest, rot(cylGeo(0.16, 0.16, 0.06, 12), Math.PI / 2), accentGlow, 0, 0.0, rz - 0.03);
+    add(chest, new THREE.TorusGeometry(0.1, 0.03, 5, 10), L(ivory), 0, 0.0, rz - 0.065);
+    for (const side of [-1, 1]) {
+      add(chest, rot(cylGeo(0.07, 0.07, 0.34, 8), 0, 0, Math.PI / 2), L(metal), side * cw * 0.2, -0.28 * sy, -(0.72 * sz));
+      add(chest, new THREE.BoxGeometry(0.16, 0.05, 0.05), accentGlow, side * cw * 0.27, 0.2 * sy, -(0.68 * sz));
+      add(chest, cylGeo(0.09, 0.09, 0.5, 8), L(metal), side * cw * 0.27, ch / 2 + 0.24, 0.12, 0, 0, Math.PI / 2);
+      add(chest, new THREE.TorusGeometry(0.1, 0.03, 5, 8), L(accent), side * cw * 0.27, ch / 2 + 0.24, 0.03, 0, Math.PI / 2, 0);
+    }
+  } else if (coreId === 'hunter') {
+    chest.scale.set(0.93, 1, 0.95);
+    for (const side of [-1, 1]) {
+      add(chest, extrudeProfile([[-0.24, 0.28], [0.26, 0.36], [0.54, 0.3], [0.34, 0.2], [-0.12, 0.16]], 0.1, 0.03), L(toneB), side * cw * 0.33, ch / 2 + 0.02, -cd * 0.16, 0, -side * 0.28, side * -0.3);
+      add(chest, new THREE.BoxGeometry(0.06, 0.3, 0.08), L(accent), side * cw * 0.47, 0.1, -cd * 0.16);
+      add(chest, new THREE.BoxGeometry(0.18, 0.05, 0.3), L(ivory), side * cw * 0.2, ch / 2 + 0.22, 0.1);
+    }
+    add(chest, cylGeo(0.07, 0.07, 0.9, 6), L(joint), 0, 0.22, cd * 0.44, Math.PI / 2 - 0.3, 0, 0);
+  }
 
   // =========================================================================
   // Radar mast head (ivory sensor housing, fins, red slit, whip antenna)
@@ -529,22 +573,72 @@ export function createMechMesh(
   const hw = 0.42 * (cw / 1.98);
   add(body, cylGeo(0.13, 0.17, 0.24, 8), L(joint), 0, 3.78, 0.02);
   const head = grp(body, 0, 4.04, 0);
-  add(head, taperBox(hw, 0.44, hw * 1.08, 0.48, 0.36, 0.02), L(ivory));
-  add(head, taperBox(hw * 1.14, 0.5, hw * 0.72, 0.36, 0.11, -0.02), L(toneA), 0, 0.235, 0);
-  add(head, new THREE.BoxGeometry(hw * 0.86, 0.095, 0.06), L(dark), 0, -0.02, -0.235);
-  add(head, new THREE.BoxGeometry(0.15, 0.05, 0.04), visorMat, 0, -0.02, -0.265);
-  add(head, new THREE.BoxGeometry(0.16, 0.16, 0.2), L(steel), 0, -0.02, 0.24);
-  // Flanking cream sensor fins.
-  for (const side of [-1, 1]) {
-    add(head, extrudeProfile([[-0.18, 0.0], [0.12, 0.0], [0.2, 0.22], [0.1, 0.42], [-0.08, 0.48], [-0.22, 0.26]], 0.07, 0.025), L(ivory), side * (hw / 2 + 0.05), -0.18, 0);
-    add(head, new THREE.BoxGeometry(0.085, 0.07, 0.12), L(accent), side * (hw / 2 + 0.05), 0.12, -0.14);
-    add(head, new THREE.BoxGeometry(0.08, 0.16, 0.3), L(steel), side * (hw / 2 + 0.0), -0.14, 0.16);
+  if (headId === 'std') {
+    add(head, taperBox(hw, 0.44, hw * 1.08, 0.48, 0.36, 0.02), L(ivory));
+    add(head, taperBox(hw * 1.14, 0.5, hw * 0.72, 0.36, 0.11, -0.02), L(toneA), 0, 0.235, 0);
+    add(head, new THREE.BoxGeometry(hw * 0.86, 0.095, 0.06), L(dark), 0, -0.02, -0.235);
+    add(head, new THREE.BoxGeometry(0.15, 0.05, 0.04), visorMat, 0, -0.02, -0.265);
+    add(head, new THREE.BoxGeometry(0.16, 0.16, 0.2), L(steel), 0, -0.02, 0.24);
+    // Flanking cream sensor fins.
+    for (const side of [-1, 1]) {
+      add(head, extrudeProfile([[-0.18, 0.0], [0.12, 0.0], [0.2, 0.22], [0.1, 0.42], [-0.08, 0.48], [-0.22, 0.26]], 0.07, 0.025), L(ivory), side * (hw / 2 + 0.05), -0.18, 0);
+      add(head, new THREE.BoxGeometry(0.085, 0.07, 0.12), L(accent), side * (hw / 2 + 0.05), 0.12, -0.14);
+      add(head, new THREE.BoxGeometry(0.08, 0.16, 0.3), L(steel), side * (hw / 2 + 0.0), -0.14, 0.16);
+    }
+    // Whip antenna + rear dish.
+    add(head, cylGeo(0.018, 0.014, 1.0, 5), L(metal), hw * 0.7, 0.62, 0.14, 0.2, 0, -0.07);
+    add(head, new THREE.BoxGeometry(0.045, 0.06, 0.045), L(accent), hw * 0.7 + 0.07, 1.12, 0.24);
+    add(head, rot(cylGeo(0.17, 0.17, 0.045, 8), Math.PI / 2 + 0.55), L(metal), 0, 0.28, 0.3);
+    add(head, rot(cylGeo(0.06, 0.06, 0.07, 6), Math.PI / 2 + 0.55), L(accent), 0, 0.3, 0.335);
+  } else if (headId === 'scout') {
+    // OBSERVER: narrow head, tall sensor tower with a long single fin, side optics and a big dish.
+    const h = hw * 0.78;
+    add(head, taperBox(h, 0.4, h * 1.05, 0.44, 0.38, 0.02), L(ivory));
+    add(head, taperBox(h * 1.1, 0.46, h * 0.8, 0.36, 0.1, -0.01), L(toneA), 0, 0.24, 0);
+    add(head, new THREE.BoxGeometry(h * 0.8, 0.085, 0.06), L(dark), 0, -0.02, -0.205);
+    add(head, new THREE.BoxGeometry(0.13, 0.045, 0.04), visorMat, 0, -0.02, -0.235);
+    add(head, taperBox(h * 0.62, 0.3, h * 0.44, 0.22, 0.32, 0.03), L(ivory), 0, 0.44, 0.04);
+    add(head, new THREE.BoxGeometry(h * 0.5, 0.07, 0.05), L(dark), 0, 0.42, -0.1);
+    add(head, new THREE.BoxGeometry(0.1, 0.035, 0.04), accentGlow, 0, 0.42, -0.115);
+    add(head, extrudeProfile([[-0.24, 0.0], [0.14, 0.0], [0.24, 0.3], [0.12, 0.62], [-0.06, 0.7], [-0.3, 0.34]], 0.07, 0.025), L(toneB), 0, 0.16, 0.1);
+    for (const side of [-1, 1]) {
+      add(head, rot(cylGeo(0.1, 0.11, 0.16, 8), 0, 0, Math.PI / 2), L(steel), side * (h / 2 + 0.05), 0.02, 0.0);
+      add(head, rot(cylGeo(0.055, 0.055, 0.05, 6), 0, 0, Math.PI / 2), accentGlow, side * (h / 2 + 0.135), 0.02, 0.0);
+    }
+    add(head, rot(cylGeo(0.22, 0.22, 0.05, 10), Math.PI / 2 + 0.6), L(metal), 0, 0.62, 0.26);
+    add(head, rot(cylGeo(0.07, 0.07, 0.08, 6), Math.PI / 2 + 0.6), L(accent), 0, 0.64, 0.3);
+    add(head, cylGeo(0.016, 0.012, 1.3, 5), L(metal), h * 0.6, 0.78, 0.12, 0.2, 0, -0.06);
+    add(head, new THREE.BoxGeometry(0.04, 0.05, 0.04), L(accent), h * 0.6 + 0.07, 1.39, 0.24);
+  } else if (headId === 'gunner') {
+    // GUNNER: wide head with a wrap-around dark visor band, twin targeting scopes and a glowing strip.
+    const h = hw * 1.26;
+    add(head, taperBox(h, 0.48, h * 1.02, 0.52, 0.32, 0.02), L(ivory));
+    add(head, taperBox(h * 1.08, 0.56, h * 1.06, 0.56, 0.15), L(dark), 0, 0.0, 0.0);
+    add(head, new THREE.BoxGeometry(h * 0.9, 0.06, 0.04), visorMat, 0, 0.0, -0.285);
+    add(head, taperBox(h * 1.12, 0.52, h * 0.8, 0.4, 0.1, -0.01), L(toneA), 0, 0.22, 0);
+    for (const side of [-1, 1]) {
+      add(head, rot(cylGeo(0.075, 0.075, 0.16, 8), Math.PI / 2), L(steel), side * h * 0.3, 0.16, -0.2);
+      add(head, rot(cylGeo(0.05, 0.05, 0.03, 8), Math.PI / 2), visorMat, side * h * 0.3, 0.16, -0.29);
+      add(head, rot(cylGeo(0.085, 0.085, 0.05, 8), Math.PI / 2), L(accent), side * h * 0.3, 0.16, -0.13);
+    }
+    add(head, new THREE.BoxGeometry(h * 0.7, 0.06, 0.2), L(accent), 0, 0.27, -0.12);
+    add(head, cylGeo(0.016, 0.012, 0.7, 5), L(metal), h * 0.55, 0.52, 0.12, 0.2, 0, -0.08);
+  } else {
+    // AEGIS: armoured helm — dark brow plate, ivory cheek guards, crest and short antenna.
+    add(head, taperBox(hw * 0.98, 0.42, hw * 1.04, 0.46, 0.34, 0.02), L(ivory));
+    add(head, taperBox(hw * 1.3, 0.58, hw * 0.96, 0.46, 0.3, -0.02), L(steel), 0, 0.14, 0);
+    add(head, new THREE.BoxGeometry(hw * 1.12, 0.07, 0.08), L(toneB), 0, 0.3, -0.18);
+    add(head, new THREE.BoxGeometry(hw * 0.74, 0.1, 0.06), L(dark), 0, -0.03, -0.235);
+    add(head, new THREE.BoxGeometry(0.14, 0.045, 0.04), visorMat, 0, -0.03, -0.27);
+    for (const side of [-1, 1]) {
+      add(head, new THREE.BoxGeometry(0.1, 0.3, 0.32), L(ivory), side * (hw * 0.62), -0.1, -0.08);
+      add(head, new THREE.BoxGeometry(0.05, 0.07, 0.2), L(accent), side * (hw * 0.62 + 0.04), 0.02, -0.1);
+      add(head, extrudeProfile([[-0.14, 0.0], [0.12, 0.0], [0.18, 0.2], [0.04, 0.32], [-0.16, 0.22]], 0.075, 0.025), L(steel), side * (hw * 0.56 + 0.04), 0.0, 0.04);
+    }
+    add(head, extrudeProfile([[0.1, 0.2], [0.04, 0.38], [-0.1, 0.46], [-0.34, 0.34], [-0.2, 0.24]], 0.08, 0.025), L(accent), 0, 0.18, 0.02);
+    add(head, cylGeo(0.017, 0.013, 0.62, 5), L(metal), hw * 0.72, 0.52, 0.14, 0.18, 0, -0.07);
+    add(head, rot(cylGeo(0.13, 0.13, 0.04, 8), Math.PI / 2 + 0.55), L(metal), 0, 0.24, 0.26);
   }
-  // Whip antenna + rear dish.
-  add(head, cylGeo(0.018, 0.014, 1.0, 5), L(metal), hw * 0.7, 0.62, 0.14, 0.2, 0, -0.07);
-  add(head, new THREE.BoxGeometry(0.045, 0.06, 0.045), L(accent), hw * 0.7 + 0.07, 1.12, 0.24);
-  add(head, rot(cylGeo(0.17, 0.17, 0.045, 8), Math.PI / 2 + 0.55), L(metal), 0, 0.28, 0.3);
-  add(head, rot(cylGeo(0.06, 0.06, 0.07, 6), Math.PI / 2 + 0.55), L(accent), 0, 0.3, 0.335);
 
   // =========================================================================
   // Shoulder-mounted launcher pods (big angular boxes on brackets)
@@ -656,43 +750,65 @@ export function createMechMesh(
     // Rear vent grille.
     add(p, new THREE.BoxGeometry(pw * 0.55, 0.26, 0.06), L(dark), 0, -0.02, pd / 2 + 0.015);
     slats(p, 3, pw * 0.48, 0.075, 0.035, 0.05, L(steelHi), 0, -0.02, pd / 2 + 0.03);
-    // Thruster pods with flared bells.
-    const nozzleX = pw * 0.29;
-    const makeNozzle = (nx: number, ny: number, k: number): void => {
+    // Thruster pods with flared bells. Pods and bells sit side by side on a booster deck; the
+    // spacing is derived from the bell radii plus a fixed gap so neighbouring engines never merge.
+    const multi = d.nozzles === 4;
+    const bellK = multi ? 1.08 : 1.22; // bell outlet radius = r * bellK
+    const podK = multi ? 1.5 : 1.72; // pod housing width = r * podK
+    // Clear air gaps between neighbouring bells (wide enough to read at gameplay distance).
+    const gap = packR * 0.78;
+    const innerGap = Math.max(0.1, gap * 0.7);
+    const mainBell = packR * bellK;
+    const smallK = 0.62;
+    const smallBell = mainBell * smallK;
+    // Two bells across for light/medium/vanguard; heavy adds a smaller inner pair next to the mains.
+    const xSmall = smallBell + innerGap * 0.5;
+    const xMain = multi ? xSmall + smallBell + gap + mainBell : mainBell + gap * 0.5;
+    const deckHalf = xMain + packR * podK * 0.5 + 0.07;
+    const yPod = -ph / 2 - 0.14;
+    const zDeck = pd * 0.3 - 0.05;
+    const makeNozzle = (nx: number, k: number): void => {
       const r = packR * k;
       const tilt = 0.2;
-      const dx = 0;
       const dy = -Math.sin(tilt);
       const dz = Math.cos(tilt);
       const zStart = pd * 0.3;
-      // Angular pod housing.
-      add(p, taperBox(r * 2.2, r * 1.5, r * 2.0, r * 1.3, 0.5), L(steel), nx, ny, zStart - 0.05);
-      add(p, new THREE.BoxGeometry(r * 2.24, 0.05, r * 0.5), L(toneB), nx, ny + 0.26, zStart - 0.05);
-      const bellLen = r * 1.7;
-      const off = r * 0.35 + bellLen * 0.5;
-      add(
-        p,
-        rot(cylGeo(r * 1.42, r * 0.86, bellLen, 8, true), Math.PI / 2 + tilt),
-        L(metal, true),
-        nx + dx * off,
-        ny + dy * off,
-        zStart + dz * off,
-      );
-      const rimOff = r * 0.35 + bellLen;
-      add(p, rot(new THREE.TorusGeometry(r * 1.42, 0.045, 4, 10), tilt), L(accent), nx + dx * rimOff, ny + dy * rimOff, zStart + dz * rimOff);
-      add(p, rot(cylGeo(r * 0.9, r * 0.9, 0.08, 8), Math.PI / 2 + tilt), L(dark), nx + dx * (rimOff - 0.16), ny + dy * (rimOff - 0.16), zStart + dz * (rimOff - 0.16));
+      // Angular pod housing, its top plate, ivory tab and side rib strakes.
+      add(p, taperBox(r * podK, r * 1.4, r * podK * 0.9, r * 1.2, 0.46), L(steel), nx, yPod, zStart - 0.05);
+      add(p, new THREE.BoxGeometry(r * podK * 1.04, 0.05, r * 0.46), L(toneB), nx, yPod + r * 0.81, zStart - 0.05);
+      add(p, new THREE.BoxGeometry(r * podK * 0.3, 0.06, r * 0.16), L(ivory), nx, yPod + r * 0.85, zStart - 0.05);
+      for (const sx of [-1, 1]) {
+        add(p, new THREE.BoxGeometry(0.04, r * 0.7, r * 0.5), L(steelHi), nx + sx * (r * podK * 0.5 + 0.02), yPod, zStart - 0.05);
+      }
+      const bellTop = r * bellK;
+      const bellBot = r * bellK * 0.6;
+      const bellLen = r * 1.55;
+      const off = r * 0.4 + bellLen * 0.5;
+      add(p, rot(cylGeo(bellTop, bellBot, bellLen, 12, true), Math.PI / 2 + tilt), L(metal, true), nx, yPod + dy * off, zStart + dz * off);
+      const rimOff = r * 0.4 + bellLen;
+      add(p, rot(new THREE.TorusGeometry(bellTop, 0.045, 4, 12), tilt), L(accent), nx, yPod + dy * rimOff, zStart + dz * rimOff);
+      add(p, rot(cylGeo(bellTop * 0.94, bellTop * 0.94, 0.08, 10), Math.PI / 2 + tilt), L(dark), nx, yPod + dy * (rimOff - 0.14), zStart + dz * (rimOff - 0.14));
       const fo = rimOff + 0.68;
-      const flame = add(p, new THREE.ConeGeometry(r * 0.98, 1.5, 6), flameMat, nx + dx * fo, ny + dy * fo, zStart + dz * fo, Math.PI / 2 + tilt);
+      const flame = add(p, new THREE.ConeGeometry(bellTop * 0.96, 0.95 + 0.55 * k, 6), flameMat, nx, yPod + dy * fo, zStart + dz * fo, Math.PI / 2 + tilt);
       flame.visible = false;
       flame.userData.dynamic = true;
       flames.push(flame);
     };
-    const yPod = -ph / 2 - 0.14;
-    makeNozzle(-nozzleX, yPod, 1);
-    makeNozzle(nozzleX, yPod, 1);
-    if (d.nozzles === 4) {
-      makeNozzle(-nozzleX * 0.44, yPod + 0.1, 0.64);
-      makeNozzle(nozzleX * 0.44, yPod + 0.1, 0.64);
+    // Booster deck beam tying the pods to the backpack, with hoses from the tanks to each pod.
+    add(p, taperBox(deckHalf * 2, packR * 1.25, deckHalf * 2 * 0.94, packR * 1.1, 0.15), L(steel), 0, yPod + packR * 0.42, zDeck);
+    add(p, new THREE.BoxGeometry(deckHalf * 1.7, 0.04, packR * 0.3), L(toneB), 0, yPod + packR * 0.42 + 0.095, zDeck - 0.03);
+    for (const side of [-1, 1]) {
+      add(p, cylGeo(0.032, 0.032, 0.24, 6), L(joint), side * deckHalf * 0.55, yPod + packR * 0.42 + 0.16, zDeck + 0.02, 0.35);
+      add(p, cylGeo(0.02, 0.02, 0.3, 5), L(accent), side * (pw / 2 + 0.1), -ph * 0.12, pd * 0.2, 0.55);
+    }
+    if (multi) {
+      makeNozzle(-xMain, 1);
+      makeNozzle(xMain, 1);
+      makeNozzle(-xSmall, smallK);
+      makeNozzle(xSmall, smallK);
+    } else {
+      makeNozzle(-xMain, 1);
+      makeNozzle(xMain, 1);
     }
   }
 
@@ -706,13 +822,38 @@ export function createMechMesh(
     // Shoulder hinge.
     add(body, rot(cylGeo(ar * 0.86, ar * 0.86, 0.42, 8), 0, 0, Math.PI / 2), L(joint), side * (d.shoulderX - 0.14), shY, 0);
     add(body, rot(cylGeo(ar * 0.5, ar * 0.5, 0.06, 8), 0, 0, Math.PI / 2), L(metal), side * (d.shoulderX + 0.1), shY, 0);
-    // Angular shoulder cap below the launcher bracket.
-    add(body, extrudeProfile([[-0.34, -0.02], [-0.26, 0.24], [0.2, 0.26], [0.36, 0.04], [0.28, -0.12], [-0.26, -0.14]], 0.5 * (ar / 0.3), 0.045), L(toneA), ax, shY + 0.2, 0, 0, 0, side * 0.14);
-    add(body, new THREE.BoxGeometry(0.36 * (ar / 0.3), 0.04, 0.2), L(ivory), ax, shY + 0.47, 0.02, 0, 0, side * 0.14);
+    // Shoulder cap below the launcher bracket — silhouette depends on the equipped arms type.
+    if (armsId === 'std' || armsId === 'hauler') {
+      add(body, extrudeProfile([[-0.34, -0.02], [-0.26, 0.24], [0.2, 0.26], [0.36, 0.04], [0.28, -0.12], [-0.26, -0.14]], 0.5 * (ar / 0.3), 0.045), L(toneA), ax, shY + 0.2, 0, 0, 0, side * 0.14);
+      add(body, new THREE.BoxGeometry(0.36 * (ar / 0.3), 0.04, 0.2), L(ivory), ax, shY + 0.47, 0.02, 0, 0, side * 0.14);
+    } else if (armsId === 'marksman') {
+      // Flat stabiliser plate with twin sensor rods.
+      add(body, taperBox(0.6 * (ar / 0.3), 0.58, 0.46 * (ar / 0.3), 0.42, 0.12, 0), L(toneB), ax, shY + 0.44, 0, 0, 0, side * 0.1);
+      add(body, new THREE.BoxGeometry(0.42 * (ar / 0.3), 0.045, 0.2), L(ivory), ax, shY + 0.5, 0, 0, 0, side * 0.1);
+      add(body, cylGeo(0.022, 0.016, 0.5, 5), L(metal), ax + side * 0.1, shY + 0.74, 0.1, 0, 0, side * 0.08);
+      add(body, cylGeo(0.022, 0.016, 0.38, 5), L(metal), ax - side * 0.08, shY + 0.68, 0.12, 0, 0, side * 0.08);
+      add(body, new THREE.BoxGeometry(0.12, 0.05, 0.12), L(accent), ax + side * 0.1, shY + 0.98, 0.1);
+    } else {
+      // Brawler: bulky cap with a forward spike and accent stripe.
+      add(body, extrudeProfile([[-0.42, -0.04], [-0.34, 0.28], [0.24, 0.36], [0.46, 0.12], [0.36, -0.14], [-0.3, -0.18]], 0.64 * (ar / 0.3), 0.05), L(toneA), ax, shY + 0.22, -0.02, 0, 0, side * 0.16);
+      add(body, new THREE.BoxGeometry(0.1, 0.07, 0.3), L(accent), ax, shY + 0.56, -0.08, 0.15, 0, side * 0.16);
+      add(body, taperBox(0.16, 0.2, 0.03, 0.05, 0.28), L(ivory), ax + side * 0.12, shY + 0.5, -0.24, 0.9, 0, side * 0.2);
+    }
     // Upper arm: tapered block + outer plate.
     add(body, taperBox(ar * 1.2, ar * 1.3, ar * 1.36, ar * 1.44, 0.5, 0), L(steel), ax, shY - 0.42, 0);
     add(body, extrudeProfile([[-0.2, 0.24], [0.2, 0.22], [0.24, -0.14], [0.12, -0.28], [-0.2, -0.24], [-0.26, 0.0]], 0.095, 0.03), L(toneA), ax + side * ar * 0.72, shY - 0.42, 0);
     add(body, new THREE.BoxGeometry(0.05, 0.08, 0.26), L(ivory), ax + side * (ar * 0.72 + 0.05), shY - 0.33, -0.04);
+    if (armsId === 'marksman') {
+      // Forearm stabiliser rails.
+      add(body, rot(cylGeo(0.035, 0.035, 0.72, 6), Math.PI / 2), L(metal), ax + side * ar * 0.98, elbowY - 0.34, -0.02);
+      add(body, rot(cylGeo(0.05, 0.05, 0.1, 6), Math.PI / 2), L(accent), ax + side * ar * 0.98, elbowY - 0.34, 0.26);
+      add(body, rot(cylGeo(0.05, 0.05, 0.1, 6), Math.PI / 2), L(accent), ax + side * ar * 0.98, elbowY - 0.34, -0.3);
+    } else if (armsId === 'hauler') {
+      // Ammo crate strapped to the outer upper arm.
+      add(body, taperBox(0.24, 0.46, 0.22, 0.4, 0.46), L(toneA), ax + side * (ar * 0.72 + 0.16), shY - 0.42, 0.02);
+      add(body, new THREE.BoxGeometry(0.26, 0.07, 0.42), L(ivory), ax + side * (ar * 0.72 + 0.16), shY - 0.24, 0.02);
+      add(body, new THREE.BoxGeometry(0.05, 0.16, 0.12), L(accent), ax + side * (ar * 0.72 + 0.3), shY - 0.46, -0.06);
+    }
     // Elbow hinge block + axle discs.
     add(body, taperBox(ar * 1.0, ar * 1.1, ar * 1.06, ar * 1.16, 0.24), L(joint), ax, elbowY, 0.01);
     add(body, rot(cylGeo(ar * 0.68, ar * 0.68, ar * 2.0, 8), 0, 0, Math.PI / 2), L(steel), ax, elbowY, 0);
@@ -905,11 +1046,11 @@ export function createMechMesh(
   const makeLeg = (side: number): THREE.Group => {
     const leg = new THREE.Group();
     leg.position.set(side * d.hipX, 1.85, 0);
-    const tw = d.thighW;
-    const sw = d.shinW;
+    const tw = d.thighW * (legsId === 'anchor' ? 1.06 : legsId === 'sprinter' ? 0.94 : 1);
+    const sw = d.shinW * (legsId === 'anchor' ? 1.08 : legsId === 'sprinter' ? 0.93 : 1);
     const k = tw / 0.6; // thickness scaling for profiles
-    const fk = d.footScale;
-    const fw = d.footW;
+    const fk = d.footScale * (legsId === 'strider' ? 1.1 : legsId === 'anchor' ? 1.1 : legsId === 'sprinter' ? 0.95 : 1);
+    const fw = d.footW * (legsId === 'anchor' ? 1.12 : legsId === 'sprinter' ? 0.95 : 1);
 
     // Hip hinge.
     add(leg, rot(cylGeo(0.25 * k, 0.25 * k, tw * 0.92, 8), 0, 0, Math.PI / 2), L(joint), 0, 0, 0);
@@ -977,6 +1118,34 @@ export function createMechMesh(
     add(leg, extrudeProfile([[-0.02 * fk, -1.48], [0.26 * fk, -1.53], [0.36 * fk, -1.62], [0.1 * fk, -1.59], [-0.1 * fk, -1.53]], fw * 0.6, 0.035), L(steel));
     add(leg, extrudeProfile([[-0.46 * fk, -1.85], [-0.5 * fk, -1.72], [-0.38 * fk, -1.56], [-0.24 * fk, -1.62], [-0.3 * fk, -1.72], [-0.3 * fk, -1.85]], fw * 0.6, 0.045), L(ivoryDim));
     add(leg, new THREE.BoxGeometry(fw * 0.18, 0.1, 0.3 * fk), L(accent), 0, -1.66, -0.14 * fk);
+
+    // Leg variant extras (silhouette changes on top of the stock leg).
+    if (legsId === 'sprinter') {
+      leg.scale.set(0.9, 1, 0.94);
+      // Swept calf fins + thigh accent.
+      for (const sx of [-1, 1]) {
+        add(leg, extrudeProfile([[-0.36, -0.98], [-0.74, -0.9], [-0.86, -1.12], [-0.7, -1.36], [-0.52, -1.3]], 0.06, 0.025), L(toneB), sx * sw * 0.34, 0, 0);
+      }
+      add(leg, new THREE.BoxGeometry(sw * 0.44, 0.06, 0.14), L(accent), 0, -0.56, -(0.55 * k));
+    } else if (legsId === 'strider') {
+      // Oversized jump bells + thigh vernier pods.
+      for (const sx of [-1, 1]) {
+        add(leg, rot(cylGeo(0.14, 0.085, 0.42, 8, true), Math.PI / 2 + 0.3), L(metal, true), sx * sw * 0.42, -1.42, 0.56 * k);
+        add(leg, rot(new THREE.TorusGeometry(0.14, 0.035, 4, 8), 0.3), L(accent), sx * sw * 0.42, -1.475, 0.645 * k);
+        add(leg, cylGeo(0.08, 0.065, 0.3, 6), L(steel), sx * (tw * 0.56 + 0.06), -0.3, 0.14, 0.25, 0, 0);
+        add(leg, new THREE.BoxGeometry(0.06, 0.2, 0.08), L(accent), sx * (tw * 0.56 + 0.11), -0.3, 0.12);
+      }
+      add(leg, new THREE.BoxGeometry(0.3 * fk, 0.05, 0.3 * k), L(ivory), 0, -1.62, -(0.52 * k));
+    } else if (legsId === 'anchor') {
+      leg.scale.set(1.05, 1, 1.06);
+      for (const sx of [-1, 1]) {
+        // Outrigger foot pads with ivory tops and reinforced shin slabs.
+        add(leg, taperBox(fw * 0.42, 0.62 * fk, fw * 0.34, 0.5 * fk, 0.2), L(steel), sx * fw * 0.62, -1.74, -0.1 * fk);
+        add(leg, new THREE.BoxGeometry(fw * 0.36, 0.05, 0.44 * fk), L(ivory), sx * fw * 0.62, -1.615, -0.1 * fk);
+        add(leg, new THREE.BoxGeometry(0.07, 0.08, 0.3 * fk), L(accent), sx * fw * 0.62, -1.72, -0.1 * fk);
+        add(leg, extrudeProfile([[0.34 * (sw / 0.64), -1.1], [0.5 * (sw / 0.64), -1.2], [0.52 * (sw / 0.64), -1.44], [0.4 * (sw / 0.64), -1.56], [0.34 * (sw / 0.64), -1.4], [0.34 * (sw / 0.64), -1.2]], 0.3 * (sw / 0.64), 0.03), L(toneB), sx * sw * 0.2, 0, 0);
+      }
+    }
 
     root.add(leg);
     return leg;

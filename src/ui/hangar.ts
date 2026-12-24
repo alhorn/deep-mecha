@@ -14,6 +14,7 @@ import type { MissionId, Progress } from '../sim/missions.ts';
 import { SHOP_ITEMS, cycleOwnedBuild, isItemOwned } from '../sim/shop.ts';
 import type { ShopItemId } from '../sim/shop.ts';
 import { MODULE_DEFS, MODULE_SLOTS } from '../sim/modules.ts';
+import { applyParts, getPart } from '../sim/parts.ts';
 import { ENDLESS_ID } from '../sim/endless.ts';
 import type { SortieId } from '../sim/endless.ts';
 
@@ -63,6 +64,10 @@ export class HangarUI {
     wire('blade', 'h-blade-prev', 'h-blade-next');
     wire('shoulder', 'h-shoulder-prev', 'h-shoulder-next');
     wire('paint', 'h-paint-prev', 'h-paint-next');
+    wire('head', 'h-head-prev', 'h-head-next');
+    wire('core', 'h-core-prev', 'h-core-next');
+    wire('arms', 'h-arms-prev', 'h-arms-next');
+    wire('legs', 'h-legs-prev', 'h-legs-next');
     for (let i = 0; i < MODULE_SLOTS; i++) {
       el(`h-mod${i}-prev`).addEventListener('click', () => this.cb.onCycleModule(i, -1));
       el(`h-mod${i}-next`).addEventListener('click', () => this.cb.onCycleModule(i, 1));
@@ -241,6 +246,14 @@ export class HangarUI {
     setText('h-paint-code', pt.code);
     setText('h-paint-name', pt.name);
     setText('h-paint-desc', pt.desc);
+    // Body-part selectors: head / core / arms / legs variants.
+    for (const slot of ['head', 'core', 'arms', 'legs'] as const) {
+      const pdef = getPart(slot, b[slot] ?? 'std') ?? getPart(slot, 'std');
+      if (!pdef) continue;
+      setText(`h-${slot}-code`, pdef.code);
+      setText(`h-${slot}-name`, pdef.name);
+      setText(`h-${slot}-desc`, pdef.desc);
+    }
 
     // Passive module slots.
     for (let i = 0; i < MODULE_SLOTS; i++) {
@@ -254,20 +267,23 @@ export class HangarUI {
       if (row) row.title = mdef ? mdef.desc : 'Empty passive slot — buy modules in the supply shop below.';
     }
 
-    const st = getFrameStats(b.frame);
+    // Spec sheet reflects equipped body parts (frame stats + part modifiers).
+    const partsFx = applyParts(getFrameStats(b.frame), resolveLoadout(b), b);
+    const st = partsFx.stats;
+    const apVal = Math.round(f.ap * partsFx.apMul);
     const bar = (id: string, pct: number): void => {
       el(id).style.width = `${Math.max(4, Math.min(100, pct)).toFixed(0)}%`;
     };
-    bar('s-ap', (f.ap / 3000) * 100);
+    bar('s-ap', (apVal / 3000) * 100);
     bar('s-spd', (st.maxSpeed * 3.6 / 60) * 100);
     bar('s-bst', (st.boostSpeed * 3.6 / 105) * 100);
     bar('s-trn', (st.turnRate / 3.3) * 100);
-    setText('v-ap', String(f.ap));
+    setText('v-ap', String(apVal));
     setText('v-spd', String(Math.round(st.maxSpeed * 3.6)));
     setText('v-bst', String(Math.round(st.boostSpeed * 3.6)));
     setText('v-trn', st.turnRate.toFixed(1));
 
-    const loadout = resolveLoadout(b);
+    const loadout = partsFx.loadout;
     setText('ws-rifle-tag', loadout.rifle.code);
     setText(
       'ws-rifle-stats',

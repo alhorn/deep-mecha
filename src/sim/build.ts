@@ -9,6 +9,11 @@ export type RightId = 'rifle' | 'gatling' | 'laser' | 'railgun';
 export type BladeId = 'blade' | 'greatblade' | 'phaseblade';
 export type ShoulderId = 'pod' | 'swarm' | 'siege';
 export type PaintId = 'olive' | 'crimson' | 'arctic' | 'desert';
+// Body-part variants (per-part customisation; see parts.ts for their stats/bonuses).
+export type HeadId = 'std' | 'scout' | 'gunner' | 'aegis';
+export type CoreId = 'std' | 'bastion' | 'reactor' | 'hunter';
+export type ArmsId = 'std' | 'marksman' | 'brawler' | 'hauler';
+export type LegsId = 'std' | 'sprinter' | 'strider' | 'anchor';
 
 export interface Build {
   frame: FrameId;
@@ -16,6 +21,11 @@ export interface Build {
   blade: BladeId;
   shoulder: ShoulderId;
   paint: PaintId;
+  /** Body-part variants; omitted/undefined means the stock 'std' part. */
+  head?: HeadId;
+  core?: CoreId;
+  arms?: ArmsId;
+  legs?: LegsId;
 }
 
 export const DEFAULT_BUILD: Build = {
@@ -24,10 +34,28 @@ export const DEFAULT_BUILD: Build = {
   blade: 'blade',
   shoulder: 'pod',
   paint: 'olive',
+  head: 'std',
+  core: 'std',
+  arms: 'std',
+  legs: 'std',
 };
 
-export const BUILD_SLOTS: Array<keyof Build> = ['frame', 'right', 'blade', 'shoulder', 'paint'];
+export const BUILD_SLOTS: Array<keyof Build> = [
+  'frame',
+  'head',
+  'core',
+  'arms',
+  'legs',
+  'right',
+  'blade',
+  'shoulder',
+  'paint',
+];
 export const FRAME_ORDER: FrameId[] = ['light', 'medium', 'heavy', 'vanguard'];
+export const HEAD_ORDER: HeadId[] = ['std', 'scout', 'gunner', 'aegis'];
+export const CORE_ORDER: CoreId[] = ['std', 'bastion', 'reactor', 'hunter'];
+export const ARMS_ORDER: ArmsId[] = ['std', 'marksman', 'brawler', 'hauler'];
+export const LEGS_ORDER: LegsId[] = ['std', 'sprinter', 'strider', 'anchor'];
 export const RIGHT_ORDER: RightId[] = ['rifle', 'gatling', 'laser', 'railgun'];
 export const BLADE_ORDER: BladeId[] = ['blade', 'greatblade', 'phaseblade'];
 export const SHOULDER_ORDER: ShoulderId[] = ['pod', 'swarm', 'siege'];
@@ -433,6 +461,18 @@ export function cycleBuild(build: Build, slot: keyof Build, dir: 1 | -1): Build 
     case 'frame':
       next.frame = FRAME_ORDER[step(FRAME_ORDER.length, FRAME_ORDER.indexOf(build.frame))];
       break;
+    case 'head':
+      next.head = HEAD_ORDER[step(HEAD_ORDER.length, HEAD_ORDER.indexOf(build.head ?? 'std'))];
+      break;
+    case 'core':
+      next.core = CORE_ORDER[step(CORE_ORDER.length, CORE_ORDER.indexOf(build.core ?? 'std'))];
+      break;
+    case 'arms':
+      next.arms = ARMS_ORDER[step(ARMS_ORDER.length, ARMS_ORDER.indexOf(build.arms ?? 'std'))];
+      break;
+    case 'legs':
+      next.legs = LEGS_ORDER[step(LEGS_ORDER.length, LEGS_ORDER.indexOf(build.legs ?? 'std'))];
+      break;
     case 'right':
       next.right = RIGHT_ORDER[step(RIGHT_ORDER.length, RIGHT_ORDER.indexOf(build.right))];
       break;
@@ -466,6 +506,10 @@ export function validateBuild(raw: unknown): Build {
         ? (b.shoulder as ShoulderId)
         : DEFAULT_BUILD.shoulder,
     paint: typeof b.paint === 'string' && b.paint in PAINTS ? (b.paint as PaintId) : DEFAULT_BUILD.paint,
+    head: typeof b.head === 'string' && HEAD_ORDER.includes(b.head as HeadId) ? (b.head as HeadId) : 'std',
+    core: typeof b.core === 'string' && CORE_ORDER.includes(b.core as CoreId) ? (b.core as CoreId) : 'std',
+    arms: typeof b.arms === 'string' && ARMS_ORDER.includes(b.arms as ArmsId) ? (b.arms as ArmsId) : 'std',
+    legs: typeof b.legs === 'string' && LEGS_ORDER.includes(b.legs as LegsId) ? (b.legs as LegsId) : 'std',
   };
 }
 

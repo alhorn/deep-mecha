@@ -3,6 +3,7 @@ import './style.css';
 import { collideArena, getColliders, getMap, getSolidBoxes, mapWeather } from './sim/arena.ts';
 import type { ArenaThemeId, Box, MapDef, MapId, SolidBox } from './sim/arena.ts';
 import { activeModules, applyModules, cycleModule, stepModuleRepair } from './sim/modules.ts';
+import { applyParts } from './sim/parts.ts';
 import type { ModuleEffects } from './sim/modules.ts';
 import { ENDLESS_ID, createEndlessRun, generateSortieMap, makeEndlessDef, recordEndlessRun, stepEndless } from './sim/endless.ts';
 import type { EndlessEvent, EndlessState, SortieId } from './sim/endless.ts';
@@ -409,9 +410,18 @@ class Game {
     }
   }
 
-  /** Recompute passive-module effects and the effective frame stats for the current build + slots. */
+  /** Recompute body-part + passive-module effects and the effective stats for the current build. */
   private refreshModStats(): void {
-    this.modFx = applyModules(getFrameStats(this.build.frame), resolveLoadout(this.build), activeModules(this.progress));
+    const parts = applyParts(getFrameStats(this.build.frame), resolveLoadout(this.build), this.build);
+    const fx = applyModules(parts.stats, parts.loadout, activeModules(this.progress));
+    this.modFx = {
+      stats: fx.stats,
+      loadout: fx.loadout,
+      maxApMul: fx.maxApMul * parts.apMul,
+      apRegen: fx.apRegen + parts.apRegen,
+      repairDelay: fx.repairDelay,
+      creditMul: fx.creditMul,
+    };
     this.stats = this.modFx.stats;
   }
 
@@ -427,6 +437,10 @@ class Game {
       right: this.build.right,
       blade: this.build.blade,
       shoulder: this.build.shoulder,
+      head: this.build.head,
+      core: this.build.core,
+      arms: this.build.arms,
+      legs: this.build.legs,
     };
     const rig = createMechMesh(PAINTS[this.build.paint].colors, visual);
     rig.root.add(this.bladeGroup);
